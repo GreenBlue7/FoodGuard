@@ -1,4 +1,4 @@
-"""이미지 검사: 이미지 → 글자·위치 읽기 → /judge 와 같은 판정 → 박스·번호를 그린 페이지."""
+"""이미지 검사: 이미지 → 글자·위치 읽기 → /judge 와 같은 판정 → 원본 이미지 좌표의 박스·번호."""
 
 import io
 import logging
@@ -11,14 +11,14 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from app import text_locate
 from app.box_fit import fit_box
 from app.config import GEMINI_MODEL
-from app.image_pages import APPROVED, Mark, PageCut, make_cuts, merge_boxes, pad_box, render_page, to_page_box
+from app.image_boxes import APPROVED, clip_box, merge_boxes, pad_box
 from app.image_schemas import (
     ExcludedLine,
+    ImageInfo,
     ImageJudgeRequest,
     ImageJudgeResponse,
     ImageJudgeResult,
     Location,
-    Page,
     UnreadRegion,
 )
 from app.llm import LlmError
@@ -61,9 +61,12 @@ def load_image(data: bytes) -> Image.Image:
 
 
 def mark_of(result: JudgeResult) -> str | None:
-    # 페이지에 그릴 종류. 인정 기능성 범위라 정상인 문장은 녹색으로 보여 준다 (11월 실험에서 정한 것)
-    if result.status in (Status.VIOLATION, Status.REVIEW, Status.HOLD):
-        return result.status.value
+    # 화면에 표시할 종류. 인정 기능성 범위라 정상인 문장도 따로 보여 준다 (11월 실험에서 정한 것).
+    # HOLD 는 팀 명세에 없는 단계라 검토 필요로 보여 준다 (백엔드도 HOLD 를 REVIEW 로 바꾼다)
+    if result.status in (Status.REVIEW, Status.HOLD):
+        return Status.REVIEW.value
+    if result.status is Status.VIOLATION:
+        return Status.VIOLATION.value
     if APPROVED_REASON in result.reason:
         return APPROVED
     return None
@@ -80,7 +83,7 @@ def _local_positions(images: list[Image.Image]) -> list[list[text_locate.OcrBox]
         try:
             out.append(text_locate.read_positions(image, *content_range(image)) if text_locate.LOCAL_OCR else [])
         except Exception:
-            logger.exception("이미지 %d 로컬 OCR 실패. Gemini 위치로 그린다", index)
+            logger.exception("이미지 %d 로컬 OCR 실패. Gemini 위치를 쓴다", index)
             out.append([])
     return out
 
@@ -112,24 +115,21 @@ class _Viewer:
             self.cache[key] = found or line.box
         return self.cache[key]
 
-    def boxes(self, lines: list[Line], padded: bool) -> list[tuple[int, list[int]]]:
-        # 줄들을 이미지별로 모아, 이어진 줄은 박스 하나로 합치고 (그릴 박스면) 여백을 준다. 원본 좌표
+    def boxes(self, lines: list[Line], padded: bool) -> list[Location]:
+        # 줄들을 이미지별로 모아, 이어진 줄은 박스 하나로 합치고 (그릴 박스면) 여백을 준다
         out = []
         for image_index in sorted({line.image_index for line in lines}):
             reading = self.readings[image_index]
             for box in merge_boxes([self.box(line) for line in lines if line.image_index == image_index]):
                 if padded:
                     box = pad_box(box, reading.content_width, box[3] - box[1], self.neighbors(image_index))
-                out.append((image_index, box))
+                if (clipped := self.clip(image_index, box)) is not None:
+                    out.append(Location(image=image_index, box=clipped))
         return out
 
-
-def _locate(cuts: list[PageCut], image_index: int, box: list[int]) -> list[Location]:
-    return [
-        Location(page=cut.index, box=page_box)
-        for cut in cuts
-        if cut.image_index == image_index and (page_box := to_page_box(cut, box)) is not None
-    ]
+    def clip(self, image_index: int, box: list[int]) -> list[int] | None:
+        image = self.images[image_index]
+        return clip_box(box, image.width, image.height)
 
 
 def judge_images(request: ImageJudgeRequest, files: list[bytes]) -> ImageJudgeResponse:
@@ -160,59 +160,33 @@ def judge_images(request: ImageJudgeRequest, files: list[bytes]) -> ImageJudgeRe
         JudgeRequest(request_id=request.request_id, mode=request.mode, product=request.product, ad_text=ad_text)
     )
 
-    # 4) 화면용 페이지 나누기 (모든 줄을 피해서 자른다. 줄 위치는 화면에 쓸 위치 + 로컬 OCR 이 찾은 모든 글자)
+    # 4) 판정 결과 → 표시 종류, 번호, 위치. 같은 표시·같은 문제 문구는 번호 하나로 묶는다
     viewer = _Viewer(images, readings, positions)
-    cuts: list[PageCut] = []
-    for image_index, reading in enumerate(readings):
-        avoid = [viewer.box(l) for l in reading.lines] + [p.box for p in positions[image_index]]
-        cuts.extend(make_cuts(image_index, len(cuts), reading.left, reading.right, reading.height, avoid))
-
-    # 5) 판정 결과 → 표시 종류, 번호, 위치. 같은 표시·같은 문제 문구는 번호 하나로 묶는다
     results: list[ImageJudgeResult] = []
-    marks: list[Mark] = []
     numbers: dict[tuple[str, str], int] = {}
     for result in judged.results:
         mark = mark_of(result)
         lines = lines_in(result.span.start, result.span.end, ranges)
-        located = [loc for image_index, box in viewer.boxes(lines, padded=mark is not None) for loc in _locate(cuts, image_index, box)]
+        located = viewer.boxes(lines, padded=mark is not None)
         number = None
         if mark is not None:
             key = (mark, _squash(ad_text[result.span.start : result.span.end]))
             number = numbers.setdefault(key, len(numbers) + 1)
-            marks.extend(Mark(loc.page, loc.box, mark, number) for loc in located)
         results.append(ImageJudgeResult(**result.model_dump(), mark=mark, number=number, locations=located))
 
     unread_regions = [
-        UnreadRegion(page=loc.page, top=loc.box[1], bottom=loc.box[3])
+        UnreadRegion(image=image_index, top=top, bottom=bottom)
         for image_index, reading in enumerate(readings)
         for top, bottom in reading.unread
-        for loc in _locate(cuts, image_index, [reading.left, top, reading.right, bottom])
     ]
     excluded_lines = [
-        ExcludedLine(text=line.text, reason=reason, page=locs[0].page, box=locs[0].box)
+        ExcludedLine(text=line.text, reason=reason, image=line.image_index, box=box)
         for line, reason in excluded
-        if (locs := _locate(cuts, line.image_index, viewer.box(line)))
-    ]
-
-    # 6) 페이지 그리기
-    pages = [
-        Page(
-            index=cut.index,
-            image_index=cut.image_index,
-            width=cut.width,
-            height=cut.height,
-            image=render_page(
-                images[cut.image_index],
-                cut,
-                [m for m in marks if m.page == cut.index],
-                [(region.top, region.bottom) for region in unread_regions if region.page == cut.index],
-            ),
-        )
-        for cut in cuts
+        if (box := viewer.clip(line.image_index, viewer.box(line))) is not None
     ]
 
     return ImageJudgeResponse(
-        pages=pages,
+        images=[ImageInfo(index=index, width=image.width, height=image.height) for index, image in enumerate(images)],
         ad_text=ad_text,
         sentences=judged.sentences,
         results=results,

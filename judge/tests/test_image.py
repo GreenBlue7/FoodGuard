@@ -1,10 +1,9 @@
 """이미지 검사를 Gemini·DB 없이 확인한다.
 
-글자 읽기(ocr.read_piece)와 판정(run_judge)을 가짜로 바꿔 끼우고, 자르기·합치기·거르기·묶기·페이지·박스·API 를 본다.
+글자 읽기(ocr.read_piece)와 판정(run_judge)을 가짜로 바꿔 끼우고, 자르기·합치기·거르기·묶기·박스·API 를 본다.
 가짜 읽기는 '정답 줄'(원본 좌표)을 조각 좌표(0~1000)로 바꿔 돌려준다. 조각 경계에 걸친 줄은 잘린 글자로 돌려준다.
 """
 
-import base64
 import io
 
 import pytest
@@ -15,7 +14,7 @@ import app.image_judge as image_judge
 import app.ocr as ocr
 import app.text_locate as text_locate
 from app.box_fit import fit_box
-from app.image_pages import COLORS, CUT_MARGIN, Mark, PageCut, pad_box, page_ranges, render_page
+from app.image_boxes import clip_box, pad_box
 from app.image_schemas import ImageJudgeRequest
 from app.llm import LlmError
 from app.main import app
@@ -320,11 +319,11 @@ def test_read_positions_reads_strips_and_keeps_each_line_once(monkeypatch):
 
 
 def test_violation_box_follows_local_ocr_position(fake):
-    # Gemini 는 y 300 이라 했지만 로컬 OCR 은 같은 글자를 y 380 에서 찾았다 → 박스는 380 쪽에 그린다
+    # Gemini 는 y 300 이라 했지만 로컬 OCR 은 같은 글자를 y 380 에서 찾았다 → 박스는 380 쪽
     fake(positions=[[OcrBox("환절기 감기 걱정 끝!", [60, 380, 420, 410])]])
     response = image_judge.judge_images(request(), [png_bytes(make_image())])
     [violation] = [r for r in response.results if r.status is Status.VIOLATION]
-    assert violation.locations[0].box == pytest.approx([0, 370, 380, 420], abs=2)
+    assert violation.locations[0].box == pytest.approx([50, 370, 430, 420], abs=2)
 
 
 def test_local_ocr_failure_falls_back_to_gemini_boxes(fake, monkeypatch):
@@ -336,7 +335,7 @@ def test_local_ocr_failure_falls_back_to_gemini_boxes(fake, monkeypatch):
     monkeypatch.setattr(text_locate, "read_positions", broken)
     response = image_judge.judge_images(request(), [png_bytes(make_image())])
     [violation] = [r for r in response.results if r.status is Status.VIOLATION]
-    assert violation.locations[0].box == pytest.approx([0, 290, 380, 340], abs=2)
+    assert violation.locations[0].box == pytest.approx([50, 290, 430, 340], abs=2)
 
 
 def test_strange_boxes_are_dropped():
@@ -391,36 +390,7 @@ def test_ad_text_positions_point_back_to_lines():
     assert ocr.lines_in(0, len("감기 걱정 끝"), ranges) == [first, second]
 
 
-# ---------------------------------------------------------------- 화면용 페이지
-
-
-def test_pages_do_not_overlap_cover_image_and_never_cut_text():
-    boxes = [[x1, y1, x2, y2] for x1, y1, x2, y2, _ in TRUTH]
-    ranges = page_ranges(HEIGHT, CONTENT, boxes)
-    assert ranges[0][0] == 0 and ranges[-1][1] == HEIGHT
-    assert all(a[1] == b[0] for a, b in zip(ranges, ranges[1:]))  # 빈틈·겹침 없음
-    for _, bottom in ranges[:-1]:
-        assert not any(y1 - CUT_MARGIN < bottom < y2 + CUT_MARGIN for _, y1, _, y2 in boxes)
-    assert len(ranges) == 3
-
-
-def test_short_image_is_one_page():
-    assert page_ranges(900, 500, []) == [(0, 900)]
-
-
-def test_page_cut_falls_back_when_text_is_everywhere():
-    # 글자 박스가 빈틈없이 이어지면 원래 자리에서 자른다 (무한히 올라가지 않음)
-    boxes = [[0, y, 100, y + 30] for y in range(0, 3000, 25)]
-    ranges = page_ranges(3000, 500, boxes)
-    assert ranges[0] == (0, 1000)
-
-
 # ---------------------------------------------------------------- 전체 흐름
-
-
-def decode(data_url: str) -> Image.Image:
-    assert data_url.startswith("data:image/jpeg;base64,")
-    return Image.open(io.BytesIO(base64.b64decode(data_url.split(",", 1)[1])))
 
 
 def test_judge_images_end_to_end(fake):
@@ -429,34 +399,24 @@ def test_judge_images_end_to_end(fake):
 
     assert "면역력 증진에 도움을 줄 수 있는 홍삼 농축액입니다." in response.ad_text  # 두 줄이 한 문장으로
     assert "영양정보" not in response.ad_text and "작은 포장 글자" not in response.ad_text
-    assert {(l.text, l.reason) for l in response.excluded_lines} == {
-        ("영양정보 총 내용량 30g", "NOTICE"),
-        ("작은 포장 글자", "SMALL"),
+    assert {(l.text, l.reason, l.image) for l in response.excluded_lines} == {
+        ("영양정보 총 내용량 30g", "NOTICE", 0),
+        ("작은 포장 글자", "SMALL", 0),
     }
 
-    assert [p.index for p in response.pages] == [0, 1, 2]
-    for page in response.pages:
-        assert decode(page.image).size == (page.width, page.height) and page.width == CONTENT
+    assert [(i.index, i.width, i.height) for i in response.images] == [(0, WIDTH, HEIGHT)]
 
     violations = [r for r in response.results if r.status is Status.VIOLATION]
     assert len(violations) == 1 and violations[0].number == 1 and violations[0].mark == "VIOLATION"
     [location] = violations[0].locations
-    assert location.page == 0
-    # 글자 높이 30 의 35% ≈ 10px 여백을 준 박스, 페이지 좌표 (왼쪽 여백 50 을 빼고, 페이지 밖은 자름)
-    assert location.box == pytest.approx([0, 290, 380, 340], abs=2)
+    assert location.image == 0
+    # 글자 높이 30 의 35% ≈ 10px 여백을 준 박스, 원본 좌표 (글자 줄 [60, 300, 420, 330])
+    assert location.box == pytest.approx([50, 290, 430, 340], abs=2)
 
     ok = [r for r in response.results if r.status is Status.OK]
     assert all(r.number is None and r.mark is None for r in ok)
     assert all(r.locations for r in ok)  # 정상 문장도 누르면 이동할 수 있게 위치를 준다
     assert response.unread_regions == []
-
-
-def test_violation_box_is_drawn_in_red(fake):
-    fake()
-    response = image_judge.judge_images(request(), [png_bytes(make_image())])
-    page = decode(response.pages[0].image).convert("RGB")
-    r, g, b = page.getpixel((2, 325))  # 위반 박스의 왼쪽 선 (번호 배지 아래)
-    assert r > 150 and g < 100 and b < 100
 
 
 def test_padding_stops_halfway_to_the_next_text_line():
@@ -471,15 +431,35 @@ def test_padding_stops_halfway_to_the_next_text_line():
     assert pad_box(title, 1000, 100, [[520, 120, 700, 180]])[2] == 510
 
 
-def test_box_edge_does_not_erase_text_inside_the_box():
-    # 흰 테두리는 바깥쪽에만. 색 선 바로 안쪽 픽셀은 원래 그림(검정) 그대로
-    image = Image.new("RGB", (200, 200), "black")
-    cut = PageCut(index=0, image_index=0, left=0, right=200, top=0, bottom=200, scale=1.0)
-    page = decode(render_page(image, cut, [Mark(page=0, box=[50, 50, 150, 150], kind="VIOLATION", number=1)], []))
-    page = page.convert("RGB")
-    assert page.getpixel((100, 52))[0] > 150  # 색 선
-    assert page.getpixel((100, 58)) == (0, 0, 0) or max(page.getpixel((100, 58))) < 30  # 선 안쪽은 그대로
-    assert min(page.getpixel((100, 47))) > 200  # 선 바깥은 흰 테두리
+def test_box_is_kept_inside_the_image():
+    assert clip_box([-10, -5, 120, 90], 100, 80) == [0, 0, 100, 80]
+    assert clip_box([110, 10, 150, 20], 100, 80) is None
+
+
+def test_box_at_image_edge_is_clipped(fake):
+    # 맨 위에 붙은 줄은 여백이 이미지 밖으로 나가지 않는다
+    truth = [(60, 2, 420, 32, "환절기 감기 걱정 끝!")]
+    fake(truths=[truth], heights=[400])
+    response = image_judge.judge_images(request(), [png_bytes(make_image(400))])
+    [violation] = [r for r in response.results if r.status is Status.VIOLATION]
+    assert violation.locations[0].box[1] == 0
+
+
+def hold_judge(request):
+    """감기 문장을 HOLD 로 답하는 가짜 판정 (제품 유형을 모를 때 나오는 단계)."""
+    response = fake_run_judge(request)
+    for result in response.results:
+        if result.status is Status.VIOLATION:
+            result.status = Status.HOLD
+    return response
+
+
+def test_hold_is_marked_as_review(fake, monkeypatch):
+    fake()
+    monkeypatch.setattr(image_judge, "run_judge", hold_judge)
+    response = image_judge.judge_images(request(), [png_bytes(make_image())])
+    [held] = [r for r in response.results if r.status is Status.HOLD]
+    assert held.mark == "REVIEW" and held.number == 1 and held.locations
 
 
 def approved_judge(request):
@@ -499,10 +479,7 @@ def test_approved_sentence_gets_one_green_box_over_its_lines(fake, monkeypatch):
     assert approved.status is Status.OK and approved.mark == "APPROVED" and approved.number == 1
     # 이어진 두 줄(y 100~124, 130~154)이 박스 하나로 합쳐지고 여백이 붙는다
     [location] = approved.locations
-    assert location.box == pytest.approx([0, 88, 362, 166], abs=2)
-    page = decode(response.pages[0].image).convert("RGB")
-    r, g, b = page.getpixel((361, 130))  # 녹색 박스의 오른쪽 선
-    assert g > 100 and r < 100
+    assert location.box == pytest.approx([50, 88, 412, 166], abs=2)
     assert next(r for r in response.results if r.status is Status.VIOLATION).number == 2
 
 
@@ -511,24 +488,15 @@ def test_same_problem_text_shares_one_number(fake):
     second_truth = [(60, 50, 400, 80, "감기 걱정 끝!")]
     fake(truths=[TRUTH, second_truth], heights=[HEIGHT, 400])
     response = image_judge.judge_images(request(), [png_bytes(make_image()), png_bytes(make_image(400))])
-    assert [(p.index, p.image_index) for p in response.pages] == [(0, 0), (1, 0), (2, 0), (3, 1)]
-    numbered = [(r.number, r.locations[0].page) for r in response.results if r.number]
-    assert numbered == [(1, 0), (1, 3)]  # 두 번째 이미지는 마지막 페이지
+    assert [(i.index, i.height) for i in response.images] == [(0, HEIGHT), (1, 400)]
+    numbered = [(r.number, r.locations[0].image) for r in response.results if r.number]
+    assert numbered == [(1, 0), (1, 1)]
 
 
-def test_unread_region_is_reported_on_its_page(fake):
+def test_unread_region_is_reported_on_its_image(fake):
     fake(fail={(0, 1)})
     response = image_judge.judge_images(request(), [png_bytes(make_image())])
-    assert [(u.page, u.top, u.bottom) for u in response.unread_regions] == [(0, 720, 800), (1, 0, 400)]
-
-
-def test_wide_page_is_shrunk_and_boxes_follow(fake, monkeypatch):
-    monkeypatch.setattr("app.image_pages.DISPLAY_MAX_WIDTH", 200)  # 내용 너비 400 → 절반
-    fake()
-    response = image_judge.judge_images(request(), [png_bytes(make_image())])
-    assert response.pages[0].width == 200
-    location = next(r for r in response.results if r.number == 1).locations[0]
-    assert location.box == pytest.approx([0, 145, 190, 170], abs=2)  # 여백 준 박스 [0, 290, 380, 340] 의 절반
+    assert [(u.image, u.top, u.bottom) for u in response.unread_regions] == [(0, 720, 1200)]
 
 
 # ---------------------------------------------------------------- API
@@ -543,14 +511,15 @@ def post(client, files, request_json='{"requestId":"t","mode":"C","product":{"ty
     return client.post("/judge/image", data={"request": request_json}, files=[("images", f) for f in files])
 
 
-def test_api_returns_camel_case_pages_and_locations(fake, client):
+def test_api_returns_camel_case_images_and_locations(fake, client):
     fake()
     response = post(client, [("page.png", png_bytes(make_image()), "image/png")])
     assert response.status_code == 200
     body = response.json()
-    assert body["pages"][0]["imageIndex"] == 0
+    assert body["images"] == [{"index": 0, "width": WIDTH, "height": HEIGHT}]
+    assert "pages" not in body
     violation = next(r for r in body["results"] if r["status"] == "VIOLATION")
-    assert violation["number"] == 1 and violation["mark"] == "VIOLATION" and violation["locations"][0]["page"] == 0
+    assert violation["number"] == 1 and violation["mark"] == "VIOLATION" and violation["locations"][0]["image"] == 0
     assert {"adText", "excludedLines", "unreadRegions", "ocrModel", "kbVersion"} <= body.keys()
 
 
