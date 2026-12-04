@@ -1,4 +1,5 @@
-"""이미지 검사(/judge/image) API 명세. 판정 부분은 /judge 와 같은 모양이고, 이미지·위치 칸만 더한다.
+"""
+이미지 검사(/judge/image) 요청·응답 형식. 판정 부분은 /judge와 같고 이미지·위치 칸만 더함.
 
 위치는 모두 올린 원본 이미지의 픽셀 좌표다 (휴대폰 사진의 회전 정보를 반영한 방향).
 박스는 화면에서 그린다. 화면 크기에 맞추려면 좌표에 (화면 너비 / ImageInfo.width) 를 곱한다.
@@ -14,12 +15,14 @@ class ImageJudgeRequest(ApiModel):
     product: Product | None = None
 
 
+# 올린 이미지 한 장의 정보
 class ImageInfo(ApiModel):
     index: int  # 올린 순서 (0부터, 위→아래)
     width: int  # 원본 픽셀 크기
     height: int
 
 
+# 판정 결과의 위치 (몇 번째 이미지의 어느 박스)
 class Location(ApiModel):
     image: int  # ImageInfo.index
     box: list[int]  # [왼쪽 x, 위 y, 오른쪽 x, 아래 y]
@@ -51,6 +54,7 @@ class UnreadRegion(ApiModel):
     bottom: int
 
 
+# /judge/image 응답 전체
 class ImageJudgeResponse(ApiModel):
     images: list[ImageInfo]
     ad_text: str  # 이미지에서 읽어 판정에 넣은 전체 글자. sentences·span 위치는 이 글자 기준

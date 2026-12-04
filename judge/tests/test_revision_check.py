@@ -89,6 +89,20 @@ def test_원래_문장과_같은_수정안은_고친_것이_아니라_뺀다():
     assert results["s1"].revision is None and judge.asked == []
 
 
+@pytest.mark.parametrize("sentence, revision, expected", [
+    ("02 체지방 DOWN", "02 체지방 관리", "체지방 관리"),
+    ("임산부 맞춤 설계 비건 인증 2.", "맞춤 설계 비건 인증 2.", "맞춤 설계 비건 인증"),
+    ("☑ 뼈가 약해지는 중년층", "☑ 칼슘 섭취가 필요한 분", "칼슘 섭취가 필요한 분"),
+    ("1일 1회 2정으로 체중 감량", "1일 1회 2정으로 체지방 관리", "1일 1회 2정으로 체지방 관리"),
+])
+def test_수정안_앞뒤의_목록_번호와_글머리표를_뗀다(sentence, revision, expected):
+    sentences, results = judged(sentence, {sentence: revision})
+    judge = FakeJudge()
+    check_revisions(sentences, results, judge, rewrite=lambda asks: pytest.fail("다시 쓰지 않아야 함"))
+    assert results["s1"].revision == expected
+    assert judge.asked == [[expected]]
+
+
 # ---------------------------------------------------------------- 판정 흐름에 붙였을 때 (Gemini 가짜)
 
 
@@ -129,6 +143,7 @@ def fake(monkeypatch):
     monkeypatch.setattr(pipeline, "search_cases", lambda texts: [[] for _ in texts])
     monkeypatch.setattr(pipeline, "kb_version", lambda: "2025-11-06")
     monkeypatch.setattr(pipeline, "REVISION_CHECK", True)
+    monkeypatch.setattr(pipeline, "INPUT_CHECK", False)
     return calls
 
 

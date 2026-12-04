@@ -1,4 +1,4 @@
-"""이미지 검사: 이미지 → 글자·위치 읽기 → /judge 와 같은 판정 → 원본 이미지 좌표의 박스·번호."""
+"""이미지 검사를 지휘함: 이미지 → 글자·위치 읽기 → /judge와 같은 판정 → 원본 이미지 좌표의 박스·번호."""
 
 import io
 import logging
@@ -44,6 +44,7 @@ class NoAdTextError(ValueError):
     """이미지에서 판정할 광고 문구를 하나도 찾지 못했을 때 (422)."""
 
 
+# 올린 파일을 이미지로 열기 (형식·크기 확인, 휴대폰 사진 회전 반영)
 def load_image(data: bytes) -> Image.Image:
     try:
         image = Image.open(io.BytesIO(data))
@@ -72,6 +73,7 @@ def mark_of(result: JudgeResult) -> str | None:
     return None
 
 
+# 띄어쓰기 빼기 (글자 비교용)
 def _squash(text: str) -> str:
     return "".join(text.split())
 
@@ -132,6 +134,7 @@ class _Viewer:
         return clip_box(box, image.width, image.height)
 
 
+# 이미지 검사 본체 (main.py의 /judge/image가 부름)
 def judge_images(request: ImageJudgeRequest, files: list[bytes]) -> ImageJudgeResponse:
     started = time.perf_counter()
     images = [load_image(data) for data in files]

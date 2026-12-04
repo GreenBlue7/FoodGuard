@@ -1,9 +1,8 @@
-"""문장을 벡터로 바꾼다 (bge-m3, 1024차원)."""
+"""문장을 벡터로 바꾸는 용도 (bge-m3, 1024차원). 비슷한 사례 검색에 씀."""
 
 from functools import lru_cache
 
 MODEL_NAME = "BAAI/bge-m3"
-DIMENSION = 1024
 
 
 @lru_cache(maxsize=1)

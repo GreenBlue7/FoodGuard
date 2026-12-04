@@ -1,4 +1,4 @@
-"""문장과 비슷한 적발 사례를 cases 테이블에서 찾는다."""
+"""문장과 비슷한 식약처 적발 사례를 DB(cases 테이블, pgvector)에서 찾는 용도."""
 
 from dataclasses import dataclass
 from datetime import date
@@ -16,6 +16,7 @@ class RetrievalError(Exception):
     """사례 DB 에 접속하거나 검색하지 못했을 때."""
 
 
+# 검색된 적발 사례 하나
 @dataclass(frozen=True)
 class CaseHit:
     id: str

@@ -1,4 +1,5 @@
-"""Gemini 호출. LLM_PROVIDER 로 Google 직접(gemini) 과 OpenRouter 경유(openrouter) 중 하나를 고른다.
+"""
+Gemini 호출 담당. LLM_PROVIDER로 Google 직접(gemini)과 OpenRouter 경유(openrouter) 중 하나를 고름.
 
 두 길 모두 같은 Gemini 모델을 부르고, 같은 schema 모양의 답을 돌려준다. 판정 로직은 어느 길인지 모른다.
 """
@@ -46,6 +47,7 @@ class _CallError(Exception):
         self.message = message
 
 
+# Google 직접 호출용 클라이언트 (처음 한 번만 만듦)
 def _get_gemini() -> genai.Client:
     global _gemini_client
     with _client_lock:
@@ -58,6 +60,7 @@ def _get_gemini() -> genai.Client:
         return _gemini_client
 
 
+# OpenRouter 호출용 클라이언트 (처음 한 번만 만듦)
 def _get_openrouter() -> httpx.Client:
     global _openrouter_client
     with _client_lock:
@@ -105,7 +108,7 @@ def json_schema(schema: type[BaseModel]) -> dict:
 
 
 def _log_usage(model: str, input_tokens: int, output_tokens: int, thinking_tokens: int, cost: float | None) -> None:
-    # 시험용: 호출마다 토큰 수를 한 줄씩 남겨 실제 비용을 계산한다 (LLM_USAGE_LOG 가 있을 때만)
+    # 비용 측정용: 호출마다 토큰 수를 한 줄씩 남겨 실제 비용을 계산한다 (LLM_USAGE_LOG 가 있을 때만)
     path = os.environ.get("LLM_USAGE_LOG")
     if not path:
         return
@@ -122,6 +125,7 @@ def _log_usage(model: str, input_tokens: int, output_tokens: int, thinking_token
         f.write(json.dumps(record) + "\n")
 
 
+# Google에 직접 물어보고 답 글자를 받음
 def _ask_gemini(prompt: str, schema: type[T], model: str, images: list[Image]) -> str:
     config = types.GenerateContentConfig(
         temperature=0,  # 같은 입력에 같은 답
@@ -148,6 +152,7 @@ def _ask_gemini(prompt: str, schema: type[T], model: str, images: list[Image]) -
     return response.text or ""
 
 
+# OpenRouter에 보낼 요청 본문 만들기
 def _openrouter_body(prompt: str, schema: type[BaseModel], model: str, images: list[Image]) -> dict:
     if images:
         content = [
@@ -171,6 +176,7 @@ def _openrouter_body(prompt: str, schema: type[BaseModel], model: str, images: l
     }
 
 
+# OpenRouter로 물어보고 답 글자를 받음
 def _ask_openrouter(prompt: str, schema: type[T], model: str, images: list[Image]) -> str:
     response = _get_openrouter().post(OPENROUTER_URL, json=_openrouter_body(prompt, schema, model, images))
     try:

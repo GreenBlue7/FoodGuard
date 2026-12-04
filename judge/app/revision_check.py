@@ -1,4 +1,5 @@
-"""수정안 다시 검사: 사용자에게 보여 줄 수정안을 같은 판정 과정에 한 번 더 넣어, 정상으로 나온 것만 남긴다.
+"""
+수정안 다시 검사: 보여 줄 수정안을 같은 판정 과정에 한 번 더 넣어서, 정상으로 나온 것만 남김.
 
 1) 같은 문장의 수정안은 하나로 맞춘다 (같은 문장인데 위치마다 다른 수정안이 나오지 않게)
 2) 수정안을 같은 제품 정보로 판정한다. 수정안의 모든 문장이 정상이어야 통과
@@ -23,6 +24,7 @@ logger = logging.getLogger("judge")
 Judge = Callable[[list[str]], list[tuple[bool, str]]]
 
 
+# 다시 쓰기를 부탁할 항목 하나
 @dataclass
 class RewriteAsk:
     item_id: str
@@ -48,18 +50,31 @@ class RevisionStats:
     failed_reasons: list[str] = field(default_factory=list)
 
 
+# 띄어쓰기 빼기 (같은 문장인지 비교용)
 def _key(text: str) -> str:
     return re.sub(r"\s+", "", text)
 
 
+# 상세페이지의 목록 번호·글머리표. 이미지에서 함께 읽혀 문장 앞뒤에 붙지만 광고 문구가 아니다 ("02 체지방 관리", "비건 인증 2.")
+_LEADING_MARK = re.compile(r"^(?:[#☑✔✓•·▶►※*-]|[①-⑳]|\d{1,2}[.)]|0\d)\s+")
+_TRAILING_MARK = re.compile(r"\s+(?:[①-⑳]|\d{1,2}[.)]|0\d)$")
+
+
 def _clean(text: str | None) -> str:
-    return " ".join((text or "").split())
+    """공백을 하나로 맞추고, 수정안 앞뒤에 남은 목록 번호·글머리표를 뗀다."""
+    text = " ".join((text or "").split())
+    previous = None
+    while text != previous:
+        previous = text
+        text = _TRAILING_MARK.sub("", _LEADING_MARK.sub("", text))
+    return text
 
 
 # 문제 구간 밖 조각 중 이보다 짧은 것(조사, 문장부호)은 지워져도 따지지 않는다
 MIN_KEPT_LENGTH = 4
 
 
+# 띄어쓰기·기호 빼기 (내용이 남았는지 비교용)
 def _squash(text: str) -> str:
     return re.sub(r"[\W_]+", "", text)
 
@@ -159,6 +174,7 @@ def check_revisions(sentences: list[Sentence], results: dict[str, JudgeResult], 
     return stats
 
 
+# 같은 수정안은 한 번만 판정
 def _judge_unique(judge: Judge, revisions: list[str]) -> dict[str, tuple[bool, str]]:
     unique = list(dict.fromkeys(revisions))
     if not unique:

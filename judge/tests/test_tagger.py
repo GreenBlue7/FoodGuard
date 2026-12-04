@@ -33,8 +33,8 @@ def test_의무_문구_뒤에_붙은_위반_표현은_잡는다():
 
 
 def test_띄어쓰기가_달라도_잡는다():
-    assert (TagType.TESTIMONIAL, "먹고나서") in tags("먹고나서 달라졌어요")
-    assert (TagType.EXAGGERATION, "부작용없") in tags("부작용없는 천연 원료")
+    assert (TagType.DISEASE, "고 혈압") in tags("고 혈압 걱정 끝")
+    assert (TagType.DRUG, "만병 통치") in tags("만병 통치 효과")
 
 
 def test_암은_낱말일_때만_잡는다():
@@ -42,8 +42,3 @@ def test_암은_낱말일_때만_잡는다():
     assert (TagType.DISEASE, "위암") in tags("위암 환자도 OK")
     assert tags("암시하는 바가 크다") == []
     assert tags("명암이 뚜렷") == []
-
-
-def test_기간_표현은_체험기로_잡는다():
-    assert (TagType.TESTIMONIAL, "3일 만에") in tags("먹고 3일 만에 효과")
-    assert (TagType.TESTIMONIAL, "2주만에") in tags("2주만에 변화")

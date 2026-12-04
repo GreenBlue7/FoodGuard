@@ -1,3 +1,9 @@
+"""
+문장 속 주의 단어(의무 문구·질병·의약품)를 키워드로 표시하는 용도.
+
+판정은 아니고, 의무 문구 문장 빼기와 코드 검증(verifier·page_rules)에만 씀.
+"""
+
 import json
 import re
 from dataclasses import dataclass
@@ -9,13 +15,13 @@ from app.schemas import Sentence
 _TAGS_FILE = Path(__file__).parent / "data" / "tags.json"
 
 
+# 태그 종류
 class TagType(str, Enum):
     MANDATORY = "MANDATORY" # 법정 의무 문구
     DISEASE = "DISEASE" # 질병
     DRUG = "DRUG" # 의약품 오인
-    EXAGGERATION = "EXAGGERATION" # 과장
-    TESTIMONIAL = "TESTIMONIAL" # 체험기
 
+# 문장에서 찾은 주의 단어 하나
 @dataclass(frozen=True)
 class Tag:
     type: TagType
@@ -27,6 +33,7 @@ def _keyword_pattern(keyword: str) -> str:
     # 띄어쓰기가 달라도 똑같이 잡을 수 있게
     return r"\s*".join(re.escape(ch) for ch in keyword if not ch.isspace())
 
+# tags.json의 단어·패턴을 종류별 정규식으로 만들기
 def _load_rules() -> dict[TagType, re.Pattern[str]]:
     raw = json.loads(_TAGS_FILE.read_text(encoding="utf-8"))
     rules = {}

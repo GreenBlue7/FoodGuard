@@ -1,3 +1,5 @@
+"""API 입구(시작지점)"""
+
 from typing import Annotated
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
@@ -17,11 +19,12 @@ MAX_IMAGE_BYTES = 50 * 1024 * 1024  # 한 장. 세로 3만 px PNG 캡처가 40MB
 MAX_TOTAL_BYTES = 100 * 1024 * 1024  # 한 요청 합계
 
 
+# 서버가 살아 있는지 확인 (docker-compose가 주기적으로 부름)
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok"}
 
-
+# 텍스트로 입력 들어왔을 때 판정
 @app.post("/judge")
 def judge(request: JudgeRequest) -> JudgeResponse:
     try:
@@ -29,7 +32,7 @@ def judge(request: JudgeRequest) -> JudgeResponse:
     except (LlmError, RetrievalError) as e:
         raise HTTPException(status_code=503, detail=f"판정을 완료하지 못했습니다: {e}")
 
-
+# 이미지로 입력 들어왔을 때 판정
 @app.post("/judge/image")
 def judge_image(
     request_json: Annotated[str, Form(alias="request")],

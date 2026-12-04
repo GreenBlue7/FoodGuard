@@ -1,4 +1,4 @@
-"""제품 종류에 따라 코드가 정하는 규칙 (AI 에게 맡기지 않는 부분)."""
+"""제품 종류에 따라 코드가 정하는 규칙 (AI에게 맡기지 않는 부분)."""
 
 from app.llm_schema import Step
 from app.retriever import CaseHit
