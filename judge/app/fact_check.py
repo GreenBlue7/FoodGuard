@@ -6,6 +6,7 @@
 import re
 from pathlib import Path
 
+from app.laws import article
 from app.llm import generate_json
 from app.llm_schema import FactOutput, FactVerdict
 from app.schemas import JudgeResult, Product, Sentence, Status
@@ -54,7 +55,7 @@ def _is_table_fragment(text: str) -> bool:
     return len(_HANGUL.findall(text)) < 4 or digits / max(len(text), 1) > 0.3
 
 
-_VIOLATION_TYPE = "제8조 제1항 제4호"  # 별표 1 제4호 다목: 표시사항을 사실과 다르게 표현
+_VIOLATION_TYPE = article(4)  # 별표 1 제4호 다목: 표시사항을 사실과 다르게 표현
 MAX_CLAIMS = 60  # 한 번에 확인할 문장 수의 상한
 
 

@@ -10,6 +10,7 @@
 
 import re
 
+from app.laws import article
 from app.schemas import JudgeResult, Product, ProductType, Sentence, Span, Status
 from app.tagger import TagType, tag_sentence
 from app.verifier import is_approved_wording
@@ -26,11 +27,11 @@ _RANK = re.compile(r"(?<![\d.])1\s*위|No\.?\s*1\b|넘버\s*원|NO\.?\s*1\b", re
 _RANK_SOURCE = re.compile(r"조사|기관|기준|출처|집계|리서치|닐슨|칸타|\d{4}\s*(?:년|\.)|\d{1,2}\s*월|소비자\s*만족|대상|어워드|수상|선정")
 
 _LURE = re.compile(r"한방(?!울)|韓方|특수\s*제법|주문\s*쇄도|단체\s*추천")
-_DECEIVE_LAW = "제8조 제1항 제5호"
-_DISEASE_LAW = "제8조 제1항 제1호"
-_FALSE_LAW = "제8조 제1항 제4호"
-_COMPARE_LAW = "제8조 제1항 제7호"
-_CONFUSION_LAW = "제8조 제1항 제3호"
+_DECEIVE_LAW = article(5)
+_DISEASE_LAW = article(1)
+_FALSE_LAW = article(4)
+_COMPARE_LAW = article(7)
+_CONFUSION_LAW = article(3)
 
 
 def _has_disease_word(text: str) -> bool:

@@ -15,6 +15,7 @@ from pathlib import Path
 
 from app.config import GEMINI_MODEL
 from app.fact_check import _registry_block, check_facts
+from app.laws import article
 from app.llm import generate_json
 from app.llm_schema import ConfirmOutput, Downgrade, LlmOutput, LlmVerdict, Recheck, RecheckOutput, Step
 from app.product_rules import PRODUCT_LABEL, case_applicability
@@ -105,6 +106,13 @@ def _confirm_prompts(sentences: list[Sentence], results: dict[str, JudgeResult],
     return {sentences[i].id for i in flagged}, prompts
 
 
+def _ira(word: str) -> str:
+    # 받침이 있으면 "이라", 없으면 "라" (결과라, 문장이라)
+    last = word[-1]
+    has_final = "가" <= last <= "힣" and (ord(last) - ord("가")) % 28 != 0
+    return f"{word}{'이라' if has_final else '라'}"
+
+
 def _apply_confirm(results: dict[str, JudgeResult], flagged_ids: set[str], outputs: list[ConfirmOutput]) -> None:
     """위반 확인 답을 반영한다. 위반을 내리기만 하고, 올리거나 OK 로 바꾸지는 않는다."""
     for item in (item for output in outputs for item in output.items):
@@ -117,7 +125,9 @@ def _apply_confirm(results: dict[str, JudgeResult], flagged_ids: set[str], outpu
             update={
                 "status": Status.REVIEW,
                 "violation_type": None,
-                "reason": f"{_DOWNGRADE_LABEL[item.decision]}이라 위반으로 단정하지 않았습니다. 직접 확인해 주세요. {item.reason} (1차 판단: {old.reason})",
+                # 위반을 의심한 이유 → 단정하지 않은 이유 → 할 일 순서로, 사용자에게 그대로 보여 줄 문장만 쓴다
+                "reason": f"{old.reason} 다만 {_ira(_DOWNGRADE_LABEL[item.decision])} 위반으로 단정하지 않았습니다. "
+                f"{item.reason} 직접 확인해 주세요.",
             }
         )
 
@@ -197,7 +207,7 @@ def _apply_recheck(results: dict[str, JudgeResult], picked_ids: set[str], output
         results[item.sentence_id] = old.model_copy(
             update={
                 "status": Status.REVIEW,
-                "reason": f"{_RECHECK_LABEL[item.decision]}이라 확인이 필요합니다. {item.reason}",
+                "reason": f"{_ira(_RECHECK_LABEL[item.decision])} 확인이 필요합니다. {item.reason}",
             }
         )
 
@@ -218,13 +228,13 @@ def _second_look(sentences: list[Sentence], results: dict[str, JudgeResult], pro
 
 # 조항 번호는 AI 가 아니라 코드가 붙인다 (지어내지 못하게)
 _VIOLATION_TYPE = {
-    Step.DISEASE: "제8조 제1항 제1호",
-    Step.DRUG: "제8조 제1항 제2호",
-    Step.HEALTH_FOOD_CONFUSION: "제8조 제1항 제3호",
-    Step.UNAPPROVED_FUNCTION: "제8조 제1항 제4호",  # 식약처는 '인정하지 않은 기능성'을 거짓·과장으로 분류
-    Step.EXAGGERATION: "제8조 제1항 제4호",
-    Step.DECEPTION: "제8조 제1항 제5호",
-    Step.COMPARISON: "제8조 제1항 제7호",
+    Step.DISEASE: article(1),
+    Step.DRUG: article(2),
+    Step.HEALTH_FOOD_CONFUSION: article(3),
+    Step.UNAPPROVED_FUNCTION: article(4),  # 식약처는 '인정하지 않은 기능성'을 거짓·과장으로 분류
+    Step.EXAGGERATION: article(4),
+    Step.DECEPTION: article(5),
+    Step.COMPARISON: article(7),
 }
 
 """
