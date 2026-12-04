@@ -16,8 +16,8 @@ from pathlib import Path
 from app.config import GEMINI_MODEL
 from app.fact_check import _registry_block, check_facts
 from app.laws import article
-from app.llm import generate_json
-from app.llm_schema import ConfirmOutput, Downgrade, LlmOutput, LlmVerdict, Recheck, RecheckOutput, Step
+from app.llm import LlmError, generate_json
+from app.llm_schema import ConfirmOutput, Downgrade, LlmOutput, LlmVerdict, Recheck, RecheckOutput, RewriteOutput, Step
 from app.product_rules import PRODUCT_LABEL, case_applicability
 from app.retriever import CaseHit, kb_version, search_cases
 from app.schemas import (
@@ -36,6 +36,7 @@ from app.splitter import split_sentences
 from app.tagger import Tag, TagType, tag_sentence
 from app.page_rules import apply_page_rules
 from app.parallel import ordered_map
+from app.revision_check import RewriteAsk, check_revisions
 from app.verifier import VerifyContext, is_approved_wording, verify
 
 logger = logging.getLogger("judge")
@@ -69,6 +70,9 @@ JUDGE_FACT = os.environ.get("JUDGE_FACT", "1") == "1"
 # 위반을 확정하는 단계(다시 확인, 사실 대조)에만 쓰는 상위 모델. 비우면 1차 판정과 같은 모델을 쓴다
 # 3.5-flash 는 Google 에서 3.6 으로 자동 연결됐지만, OpenRouter 에서는 3.5 그대로 2배 넘는 가격이 청구된다
 STRONG_MODEL = os.environ.get("JUDGE_STRONG_MODEL", "gemini-3.6-flash") or None
+# 켜면 수정안을 같은 판정 과정에 한 번 더 넣어, 정상으로 나온 수정안만 내보낸다 (revision_check.py)
+REVISION_CHECK = os.environ.get("JUDGE_REVISION_CHECK", "1") == "1"
+_PROMPT_REWRITE = (_PROMPTS / "revision_rewrite_v1.md").read_text(encoding="utf-8")
 _DOWNGRADE_LABEL = {
     Downgrade.NO_BODY_EFFECT: "몸의 기능 효과를 말하지 않은 문장",
     Downgrade.PARAPHRASE: "인정받은 기능성을 바꿔 말한 표현",
@@ -360,6 +364,77 @@ def _to_result(sentence: Sentence, verdict: LlmVerdict, hits: list[CaseHit], aft
 
 def run_judge(request: JudgeRequest) -> JudgeResponse:
     started = time.perf_counter()
+    sentences, results = _judge(request, request.ad_text, page_rules=True)
+    if REVISION_CHECK:
+        try:
+            check_revisions(
+                sentences,
+                results,
+                judge=lambda texts: _judge_revisions(texts, request),
+                rewrite=lambda asks: _rewrite_revisions(asks, request),
+            )
+        except LlmError:
+            # 수정안을 확인하지 못했으면 보여 주지 않는다. 판정 결과는 그대로 돌려준다
+            logger.exception("[%s] 수정안 다시 검사 실패. 수정안을 빼고 돌려준다", request.request_id)
+            for sentence_id, result in results.items():
+                results[sentence_id] = result.model_copy(update={"revision": None})
+
+    use_cases = request.mode in (Mode.B, Mode.C)
+    return JudgeResponse(
+        sentences=sentences,
+        results=[results[s.id] for s in sentences],
+        model=GEMINI_MODEL,
+        kb_version=kb_version() if use_cases else "none",  # 사례 DB 기준일
+        elapsed_ms=int((time.perf_counter() - started) * 1000),
+    )
+
+
+def _judge_revisions(texts: list[str], request: JudgeRequest) -> list[tuple[bool, str]]:
+    """수정안을 한 줄에 하나씩 이어 붙여 같은 판정 과정에 넣는다. 수정안의 모든 문장이 정상이어야 통과.
+
+    페이지 규칙(필수 안내 문구 등)은 페이지 전체를 보는 것이라 수정안에는 쓰지 않는다.
+    사실 대조의 근거는 원래 페이지에서 찾는다 (수정안에 남긴 용량·원료 표시의 근거가 원래 페이지에 있다).
+    """
+    ad_text = "\n".join(" ".join(text.split()) for text in texts)
+    sub = request.model_copy(update={"request_id": f"{request.request_id}-revision", "ad_text": ad_text})
+    sentences, results = _judge(sub, request.ad_text, page_rules=False)
+    verdicts, start = [], 0
+    for text in texts:
+        end = start + len(" ".join(text.split()))
+        judged = [results[s.id] for s in sentences if start <= s.start < end]
+        problems = [r for r in judged if r.status is not Status.OK]
+        verdicts.append((bool(judged) and not problems, " ".join(r.reason for r in problems)))
+        start = end + 1
+    return verdicts
+
+
+def _rewrite_revisions(asks: list[RewriteAsk], request: JudgeRequest) -> dict[str, str]:
+    """통과하지 못한 수정안을, 걸린 이유를 알려 주고 다시 쓰게 한다. item_id → 다시 쓴 수정안."""
+    product = (request.product or Product(type=ProductType.UNKNOWN)) if request.mode is Mode.C else None
+    product_block = _product_block(product) if product is not None else "- 제품 정보 없음"
+
+    def prompt(batch: list[RewriteAsk]) -> str:
+        items = "\n".join(
+            f"[{ask.item_id}] 원래 문장: {ask.original}\n"
+            f"  원래 문장이 걸린 이유: {ask.original_reason}\n"
+            f"  통과하지 못한 수정안: {ask.revision}\n"
+            f"  통과하지 못한 이유: {ask.failed_reason}"
+            for ask in batch
+        )
+        return _PROMPT_REWRITE.replace("{{PRODUCT}}", product_block).replace("{{ITEMS}}", items)
+
+    batches = [asks[first : first + BATCH_SIZE] for first in range(0, len(asks), BATCH_SIZE)]
+    outputs = ordered_map(lambda batch: generate_json(prompt(batch), RewriteOutput, model=STRONG_MODEL), batches)
+    asked = {ask.item_id for ask in asks}
+    answers: dict[str, str] = {}
+    for item in (item for output in outputs for item in output.items):
+        if item.item_id in asked:
+            answers.setdefault(item.item_id, item.revision)  # 같은 항목에 답이 여러 개면 첫 번째만
+    return answers
+
+
+def _judge(request: JudgeRequest, page_text: str, page_rules: bool) -> tuple[list[Sentence], dict[str, JudgeResult]]:
+    """판정 본체. page_text 는 사실 대조·페이지 규칙이 근거를 찾는 페이지 전체 글자."""
     mode = request.mode
     use_cases = mode in (Mode.B, Mode.C)
     # mode C 에서만 제품 정보를 쓴다. 정보가 없으면 종류를 모르는 것으로 본다.
@@ -431,15 +506,8 @@ def run_judge(request: JudgeRequest) -> JudgeResponse:
     if JUDGE_FACT and product is not None:
         # 위반 다시 확인 뒤에 한다. 사실 대조로 올린 위반은 근거가 등록 정보·페이지에 있어서 다시 내리지 않는다
         # 정상 다시 보기 뒤에도 해야 한다. 대조할 정상 문장을 고를 때 정상 다시 보기 결과가 들어간다 (그래서 동시에 묻지 않는다)
-        check_facts(sentences, results, product, request.ad_text, model=STRONG_MODEL)
-    if RULES_V2 and product is not None:
+        check_facts(sentences, results, product, page_text, model=STRONG_MODEL)
+    if page_rules and RULES_V2 and product is not None:
         # 공식 기준 중 코드로 확인할 수 있는 것 (필수 안내 문구, 등록 원재료와 다른 '단일·오직', 출처 없는 1위)
-        apply_page_rules(sentences, results, product, request.ad_text)
-
-    return JudgeResponse(
-        sentences=sentences,
-        results=[results[s.id] for s in sentences],
-        model=GEMINI_MODEL,
-        kb_version=kb_version() if use_cases else "none",  # 사례 DB 기준일
-        elapsed_ms=int((time.perf_counter() - started) * 1000),
-    )
+        apply_page_rules(sentences, results, product, page_text)
+    return sentences, results

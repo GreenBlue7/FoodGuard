@@ -96,3 +96,14 @@ class RecheckItem(BaseModel):
 
 class RecheckOutput(BaseModel):
     items: list[RecheckItem]
+
+
+class RewriteItem(BaseModel):
+    """수정안 다시 쓰기: 다시 검사에서 통과하지 못한 수정안을 고친 것. 고칠 수 없으면 빈 문자열."""
+
+    item_id: str
+    revision: str
+
+
+class RewriteOutput(BaseModel):
+    items: list[RewriteItem]

@@ -49,6 +49,7 @@ def fake(monkeypatch):
     monkeypatch.setattr(pipeline, "generate_json", generate_json)
     monkeypatch.setattr(pipeline, "search_cases", search_cases)
     monkeypatch.setattr(pipeline, "kb_version", lambda: "2025-11-06")
+    monkeypatch.setattr(pipeline, "REVISION_CHECK", False)  # 수정안 다시 검사는 test_revision_check.py 에서 본다
     calls["answers"] = answers
     return calls
 

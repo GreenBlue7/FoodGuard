@@ -25,6 +25,8 @@ from app.llm_schema import (
     Recheck,
     RecheckItem,
     RecheckOutput,
+    RewriteItem,
+    RewriteOutput,
 )
 from app.ocr import OcrLine
 from app.schemas import JudgeRequest
@@ -171,6 +173,10 @@ def fake_generate_json(prompt, schema, model=None):
         ])
     if schema is FactOutput:
         return FactOutput(items=[])
+    if schema is RewriteOutput:
+        # 수정안 다시 쓰기: 항목 번호만 보고 답한다
+        return RewriteOutput(items=[RewriteItem(item_id=i, revision=f"다시 쓴 문장 {i}")
+                                    for i in re.findall(r"^\[(r\d+)\]", prompt, flags=re.M)])
     raise AssertionError(schema)
 
 
