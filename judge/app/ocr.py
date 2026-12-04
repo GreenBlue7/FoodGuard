@@ -1,6 +1,6 @@
-"""상세페이지 이미지에서 광고 문구와 위치를 읽는다.
+"""
+상세페이지 이미지에서 광고 문구와 위치를 읽는 용도.
 
-data_test 실험(ocr_full_spike, ocr_filter, ocr_geo_group)을 옮긴 것이다. 조각 크기·겹침·합치기·거르기·묶기 규칙은 실험과 같다.
 흐름: 조각내기 → 조각마다 Gemini 로 글자·위치 읽기 → 겹친 줄 합치기 → 광고 아닌 줄 거르기 → 줄을 문장으로 묶기
 """
 
@@ -73,11 +73,13 @@ MAX_SIDE_GAP_RATIO = 1.5
 RECENT_GROUPS = 40  # 같은 높이의 다른 칸을 찾을 수 있을 만큼 최근 묶음을 본다
 
 
+# Gemini가 읽은 줄 하나 (box_2d는 조각 기준 0~1000 좌표)
 class OcrLine(BaseModel):
     text: str
     box_2d: list[int]
 
 
+# Gemini 글자 읽기 답 전체
 class OcrOutput(BaseModel):
     lines: list[OcrLine]
 
@@ -173,6 +175,7 @@ def edge_distance(line: Line, top: int, piece_height: int, is_first: bool, is_la
     return min(above, below)
 
 
+# 띄어쓰기·앞 기호 빼기 (같은 줄인지 비교용)
 def _bare(text: str) -> str:
     return LEADING_MARK.sub("", text.replace(" ", ""))
 
@@ -210,6 +213,7 @@ def same_line(a: Line, b: Line) -> bool:
     return y_distance <= min(heights) and SequenceMatcher(None, text_a, text_b).ratio() >= MIN_TEXT_SIMILARITY
 
 
+# 두 줄의 세로 가운데 거리
 def _center_gap(a: Line, b: Line) -> float:
     return abs((a.box[1] + a.box[3]) - (b.box[1] + b.box[3])) / 2
 
@@ -290,6 +294,7 @@ def line_height(line: Line) -> float:
     return (line.box[3] - line.box[1]) / (line.text.count("\n") + 1)
 
 
+# 판정에서 뺄 줄이면 이유(NOTICE·SMALL), 아니면 None
 def exclude_reason(line: Line, content_width: int) -> str | None:
     if CLAIM_WORDS.search(line.text):
         return None  # 효능 단어가 있으면 크기와 상관없이 판정한다
@@ -315,10 +320,12 @@ def split_lines(lines: list[Line], content_width: int) -> tuple[list[Line], list
 # ---------------------------------------------------------------- 줄을 문장으로 묶기
 
 
+# 줄 높이
 def _height(line: Line) -> int:
     return line.box[3] - line.box[1]
 
 
+# 두 줄이 가로로 얼마나 겹치는지 (좁은 쪽 기준 비율)
 def _x_overlap(a: Line, b: Line) -> float:
     left = max(a.box[0], b.box[0])
     right = min(a.box[2], b.box[2])
@@ -341,6 +348,7 @@ def _join_gap(previous: Line, current: Line) -> int | None:
     return gap
 
 
+# 같은 높이에 나란히 놓인 짧은 한글 낱말인지 (곡선 문구가 나뉘어 읽힌 경우)
 def _side_by_side(left: Line, right: Line) -> bool:
     if len(left.text) > SHORT_WORD or len(right.text) > SHORT_WORD:
         return False

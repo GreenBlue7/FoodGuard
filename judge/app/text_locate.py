@@ -1,4 +1,5 @@
-"""Gemini 가 읽은 줄의 위치를 로컬 OCR(RapidOCR, 한국어) 결과에서 글자 내용으로 찾아 바꾼다. API 호출 없음.
+"""
+Gemini가 읽은 줄의 정확한 위치를 로컬 OCR(RapidOCR, 한국어)에서 글자 내용으로 찾아 바꾸는 용도 (API 호출 없음).
 
 Gemini 는 글자를 잘 읽지만 위치가 수십~수백 px 틀릴 때가 많다. 로컬 OCR 은 위치가 정확하다.
 그래서 Gemini 줄마다 근처의 OCR 줄 중 글자가 같은 것을 찾아 그 위치를 쓴다. 못 찾으면 None (Gemini 박스 그대로).
@@ -30,12 +31,14 @@ DISTANCE_PENALTY = 0.3  # 글자가 똑같이 맞는 줄이 여럿이면 Gemini 
 _KEEP = re.compile(r"[0-9A-Za-z가-힣]")
 
 
+# 로컬 OCR이 읽은 줄 하나 (글자와 원본 좌표)
 @dataclass
 class OcrBox:
     text: str
     box: list[int]
 
 
+# 글자·숫자만 남기고 소문자로 (글자 비교용)
 def _norm(text: str) -> str:
     return "".join(_KEEP.findall(text)).lower()
 

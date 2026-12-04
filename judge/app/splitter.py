@@ -1,3 +1,5 @@
+"""광고 문구를 문장 단위로 나누는 용도."""
+
 import re
 
 from app.schemas import Sentence

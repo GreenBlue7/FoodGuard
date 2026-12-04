@@ -1,4 +1,4 @@
-"""적발 사례 CSV 를 읽어 임베딩과 함께 cases 테이블에 넣는다.
+"""적발 사례 CSV를 읽어서 임베딩과 함께 DB cases 테이블에 넣는 스크립트.
 
 사용법 (judge 폴더에서):
     python -m scripts.load_cases "사례파일.csv"
@@ -32,6 +32,7 @@ ON CONFLICT (id) DO UPDATE SET
 """
 
 
+# CSV 읽고 빈 칸·날짜 확인 (2025년 사례까지만)
 def read_cases(path: str) -> list[dict]:
     with open(path, encoding="utf-8-sig", newline="") as f:
         rows = list(csv.DictReader(f))
@@ -43,6 +44,7 @@ def read_cases(path: str) -> list[dict]:
     return rows
 
 
+# 사례마다 벡터를 만들어 DB에 넣기 (이미 있으면 덮어씀)
 def load_cases(conn: psycopg.Connection, rows: list[dict]) -> int:
     vectors = embed([row["phrase"] for row in rows])
     with conn.cursor() as cur:
@@ -51,6 +53,7 @@ def load_cases(conn: psycopg.Connection, rows: list[dict]) -> int:
     return len(rows)
 
 
+# 명령줄에서 실행: python -m scripts.load_cases 사례파일.csv
 def main() -> None:
     if len(sys.argv) != 2:
         sys.exit('사용법: python -m scripts.load_cases "사례파일.csv"')

@@ -1,3 +1,5 @@
+""".env에서 DB 주소랑 key값들 읽어오는 용도"""
+
 import os
 
 from dotenv import find_dotenv, load_dotenv

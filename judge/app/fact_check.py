@@ -1,4 +1,5 @@
-"""사실 대조: 광고 속 숫자·성분 주장을 식약처 등록 정보와 같은 페이지의 표시사항에 맞춰 본다.
+"""
+사실 대조: 광고 속 숫자·성분 주장이 식약처 등록 정보·같은 페이지 표시사항과 맞는지 봄.
 
 판정 뒤에 따로 한 번 부른다. 분명히 어긋나고, 근거로 든 글이 등록 정보나 페이지에 실제로 있을 때만 위반으로 올린다.
 """
@@ -59,10 +60,12 @@ _VIOLATION_TYPE = article(4)  # 별표 1 제4호 다목: 표시사항을 사실�
 MAX_CLAIMS = 60  # 한 번에 확인할 문장 수의 상한
 
 
+# 띄어쓰기·기호 빼고 소문자로 (글자 비교용)
 def _squash(text: str) -> str:
     return re.sub(r"[\W_]+", "", text).lower()
 
 
+# AI에게 보여 줄 제품 등록 정보 (제품명·원료·표시량·기능성 원문)
 def _registry_block(product: Product) -> str:
     lines = [f"- 제품명: {', '.join(product.names) or '없음'}"]
     if product.ingredients:
@@ -97,6 +100,7 @@ def _ratios(standards: str) -> dict[str, tuple[str, float]]:
     return found
 
 
+# 원료가 비타민인지 미네랄인지 (둘 다 아니면 None)
 def _kind(ingredient: str) -> str | None:
     name = re.sub(r"\s+", "", ingredient)
     if name.startswith(_VITAMINS):

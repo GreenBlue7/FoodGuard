@@ -20,8 +20,10 @@ from app.llm_schema import (
     ConfirmOutput,
     Downgrade,
     FactOutput,
+    InputCheckOutput,
     LlmOutput,
     LlmVerdict,
+    ProductMatch,
     Recheck,
     RecheckItem,
     RecheckOutput,
@@ -173,6 +175,8 @@ def fake_generate_json(prompt, schema, model=None):
         ])
     if schema is FactOutput:
         return FactOutput(items=[])
+    if schema is InputCheckOutput:
+        return InputCheckOutput(is_food_ad=True, product_match=ProductMatch.YES, ad_product="", evidence=[], reason="같은 제품")
     if schema is RewriteOutput:
         # 수정안 다시 쓰기: 항목 번호만 보고 답한다
         return RewriteOutput(items=[RewriteItem(item_id=i, revision=f"다시 쓴 문장 {i}")

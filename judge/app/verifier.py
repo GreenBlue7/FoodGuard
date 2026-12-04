@@ -1,4 +1,4 @@
-"""Gemini 의 답을 코드로 한 번 더 점검한다. 고치거나 눈여겨볼 내용은 notes 로 함께 돌려준다."""
+"""Gemini 답을 코드 규칙으로 한 번 더 점검·수정하는 용도. 고친 내용은 notes로 같이 돌려줌."""
 
 import re
 from dataclasses import dataclass
@@ -10,17 +10,15 @@ from app.tagger import Tag, TagType, tag_sentence
 
 _RISKY_TAGS = {TagType.DISEASE, TagType.DRUG}
 
-# True 로 바꾸면: 질병·의약품 오인 단어가 있는 문장을 AI 가 OK 라고 해도 REVIEW 로 올린다.
-# 놓치는 위반은 줄지만 "감기 조심하세요" 같은 문장까지 REVIEW 가 된다. 개발용 데이터로 확인한 뒤 정한다.
-RECHECK_OK_WITH_RISKY_WORDS = False
 
-
+# 검증에 필요한 제품 정보와 근거로 쓸 수 있는 사례 번호
 @dataclass(frozen=True)
 class VerifyContext:
     allowed_evidence_ids: frozenset[str] = frozenset()  # 이 문장의 근거로 쓸 수 있는 사례 번호
     product_type: ProductType | None = None  # None 이면 제품 정보를 쓰지 않는 mode (A, B)
     approved_functions: tuple[str, ...] = ()
 
+# 띄어쓰기 빼기
 def _squash(text: str) -> str:
     return "".join(text.split())
 
@@ -30,10 +28,6 @@ def _function_core(text: str) -> str:
     return re.sub(r"(?:에)?도움을(?:줄수있음|줄수있습니다|줌)$", "", text)
 
 
-import os
-
-# 시험용 스위치. v2 면 인정 기능성 문구를 그대로 옮긴 문장을 정상으로 둔다 (질병 위험 감소 기능성 포함, 시행령 별표 1 제1호 라목 1))
-RULES_V2 = os.environ.get("JUDGE_RULES", "v2") == "v2"
 _HELP = re.compile(r"(?:에)?도움을(?:줄수있음|줄수있습니다|줌|줍니다)|에필요(?:함|합니다)?")
 _LABEL = re.compile(r"영양기능정보|기능성내용|기능정보|기능성")
 _SOURCE_LINE = re.compile(r"^\s*[*※]?\s*(?:출처|자료|참고\s*문헌|참고)\s*[:：]")
@@ -46,6 +40,7 @@ _BODY_PART = re.compile(
 _FRAGMENT = re.compile(r"[A-Za-z]{1,8}|차단|감소|증가|개선|억제|타파|저격|케어|관리|완화|해결|강화|활성")
 
 
+# 문장에서 기호·'기능성'·'~에 도움을 줄 수 있음'을 뺀 핵심
 def _wording_core(text: str) -> str:
     text = re.sub(r"[①-⑳]|[\W_]+", "", text)
     return _HELP.sub("", _LABEL.sub("", text))
@@ -66,11 +61,13 @@ def is_approved_wording(text: str, approved_functions) -> bool:
     return found and len(rest) <= 4
 
 
+# 질병·의약품 단어 찾기 (수정안 검사용)
 def _risky_words(text: str) -> list[str]:
     sentence = Sentence(id="tmp", text=text, start=0, end=len(text))
     return [t.text for t in tag_sentence(sentence) if t.type in _RISKY_TAGS]
 
 
+# Gemini 답 하나를 규칙대로 점검해서 (고친 답, 기록)을 돌려줌
 def verify(
     sentence: Sentence, tags: list[Tag], verdict: LlmVerdict, ctx: VerifyContext
 ) -> tuple[LlmVerdict, list[str]]:
@@ -105,8 +102,7 @@ def verify(
         notes.append("허용 문구 없는 기능성 표시 일반식품 -> REVIEW")
 
     if (
-        RULES_V2
-        and ctx.product_type is not None
+        ctx.product_type is not None
         and status is not Status.OK
         and is_approved_wording(sentence.text, ctx.approved_functions)
     ):
@@ -117,15 +113,14 @@ def verify(
         revision = ""
         reason = "인정받은 기능성 문구를 그대로 쓴 문장입니다."
 
-    if RULES_V2 and status is not Status.OK and _SOURCE_LINE.match(sentence.text):
+    if status is not Status.OK and _SOURCE_LINE.match(sentence.text):
         # "* 출처: ○○" 처럼 근거를 밝히는 줄은 광고 주장이 아니다
         notes.append(f"출처 표시 줄 {status.value} -> OK")
         status, step, revision = Status.OK, Step.NONE, ""
         reason = "자료의 출처를 밝히는 줄입니다."
 
     if (
-        RULES_V2
-        and ctx.product_type is ProductType.GENERAL_FOOD
+        ctx.product_type is ProductType.GENERAL_FOOD
         and status is Status.VIOLATION
         and _VAGUE_HEALTH.search(sentence.text)
         and not _BODY_PART.search(sentence.text)
@@ -135,7 +130,7 @@ def verify(
         status = Status.REVIEW
         reason = f"부위·기능을 말하지 않는 막연한 건강 표현이라 위반으로 단정하지 않았습니다. 건강기능식품으로 오인되지 않는지 확인해 주세요. (AI 판단: {reason})"
 
-    if RULES_V2 and status is Status.VIOLATION and _FRAGMENT.fullmatch(re.sub(r"[\W_\d]+", "", sentence.text)):
+    if status is Status.VIOLATION and _FRAGMENT.fullmatch(re.sub(r"[\W_\d]+", "", sentence.text)):
         # "DOWN", "차단" 처럼 대상 없이 효과 단어만 있는 조각은 뜻이 앞뒤 그림·문장에 달려 있어 단정하지 않는다
         # ("혈당조절", "총명탕" 처럼 짧아도 뜻이 분명한 표현은 그대로 둔다)
         status = Status.REVIEW
@@ -143,8 +138,7 @@ def verify(
         notes.append("짧은 조각 VIOLATION -> REVIEW")
 
     if (
-        RULES_V2
-        and status is Status.VIOLATION
+        status is Status.VIOLATION
         and re.search(r"흡수\s*(?:율|력|률)|흡수가\s*(?:잘|빠|좋)|흡수를\s*(?:높|돕)|흡수에\s*용이|생체\s*이용", sentence.text)
         and not re.search(r"보다|대비|다른|일반|기존|\d\s*배", sentence.text)
     ):
@@ -202,12 +196,9 @@ def verify(
             reason = f"인정받은 기능성 목록에서 근거를 확인하지 못했습니다. (AI 판단: {reason})"
 
     if status is Status.OK:
+        # 질병·의약품 단어가 있는데 정상이면 로그에만 남긴다 ("감기 조심하세요" 같은 정상 문장이 많아서 판정은 바꾸지 않는다)
         words = [t.text for t in tags if t.type in _RISKY_TAGS]
-        if words and RECHECK_OK_WITH_RISKY_WORDS:
-            status = Status.REVIEW
-            reason = f"'{', '.join(words)}' 표현이 들어 있어 직접 확인이 필요합니다. (AI 판단: {reason})"
-            notes.append("주의 단어가 있는데 OK -> REVIEW")
-        elif words:
+        if words:
             notes.append(f"주의 단어({', '.join(words)})가 있는데 OK (판정은 그대로 둠)")
 
     if problem_text and problem_text not in sentence.text:
