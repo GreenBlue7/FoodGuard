@@ -6,9 +6,10 @@ from datetime import date
 import pytest
 
 import app.pipeline as pipeline
-from app.llm_schema import LlmOutput, LlmVerdict
+from app.laws import article
+from app.llm_schema import ConfirmItem, ConfirmOutput, Downgrade, LlmOutput, LlmVerdict
 from app.retriever import CaseHit
-from app.schemas import JudgeRequest, Status
+from app.schemas import JudgeRequest, JudgeResult, Span, Status
 
 AD = "홍삼으로 면역력 증진에 도움을 줄 수 있습니다.\n환절기 감기 걱정 끝!\n본 제품은 질병의 예방 및 치료를 위한 의약품이 아닙니다."
 HEALTH_FOOD_CASE = CaseHit(
@@ -48,6 +49,7 @@ def fake(monkeypatch):
     monkeypatch.setattr(pipeline, "generate_json", generate_json)
     monkeypatch.setattr(pipeline, "search_cases", search_cases)
     monkeypatch.setattr(pipeline, "kb_version", lambda: "2025-11-06")
+    monkeypatch.setattr(pipeline, "REVISION_CHECK", False)  # 수정안 다시 검사는 test_revision_check.py 에서 본다
     calls["answers"] = answers
     return calls
 
@@ -111,7 +113,7 @@ def test_mode_C_일반식품은_건기식_오인으로_제3호가_붙는다(fake
                 revision="홍삼의 깊은 맛", evidence_ids=["mfds-1-01"])
     )
     result = run("C", GENERAL_PRODUCT).results[0]
-    assert (result.status, result.violation_type) == (Status.VIOLATION, "제8조 제1항 제3호")
+    assert (result.status, result.violation_type) == (Status.VIOLATION, article(3))
     assert [e.id for e in result.evidence] == ["mfds-1-01"]
     assert AD[result.span.start : result.span.end] == "면역력 증진에 도움"
 
@@ -159,3 +161,22 @@ def test_프롬프트에_자리표시가_남지_않는다(fake):
     for mode, product in [("A", None), ("B", None), ("C", HF_PRODUCT), ("C", None)]:
         run(mode, product)
     assert all("{{" not in prompt for prompt in fake["prompts"])
+
+
+def test_위반을_낮출_때_이유는_사용자에게_보여_줄_문장만_남긴다():
+    first = JudgeResult(sentence_ids=["s1"], text="인체시험으로 체지방 감소 확인", status=Status.VIOLATION,
+                        violation_type="제8조 제1항 제4호", reason="효과를 단정하는 표현입니다.", span=Span(start=0, end=5))
+    results = {"s1": first}
+    answer = ConfirmItem(sentence_id="s1", decision=Downgrade.TRIAL, reason="시험 결과를 옮긴 문장입니다.")
+    pipeline._apply_confirm(results, {"s1"}, [ConfirmOutput(items=[answer])])
+    lowered = results["s1"]
+    assert (lowered.status, lowered.violation_type) == (Status.REVIEW, None)
+    assert lowered.reason == (
+        "효과를 단정하는 표현입니다. 다만 인체적용시험 결과라 위반으로 단정하지 않았습니다. "
+        "시험 결과를 옮긴 문장입니다. 직접 확인해 주세요."
+    )
+
+
+def test_낮춘_이유의_조사는_받침에_맞춘다():
+    assert pipeline._ira("후기") == "후기라"
+    assert pipeline._ira("문장") == "문장이라"
