@@ -84,6 +84,12 @@ function imageLabel(index: number) {
   return result.value?.images[index]?.renderedPage ? `${index + 1}페이지` : `${index + 1}번 이미지`
 }
 
+// Reason codes come from judge/app/ocr.py (NOTICE, SMALL)
+const excludedReasonLabels: Record<string, string> = {
+  NOTICE: '안내 문구',
+  SMALL: '작은 글자',
+}
+
 async function load() {
   loadFailed.value = false
   try {
@@ -121,29 +127,15 @@ onMounted(load)
   </div>
   <p v-else-if="!result" role="status" class="card p-6">이미지 결과를 불러오는 중…</p>
   <template v-else>
-    <div
-      v-if="result.unreadRegions.length || result.excludedLines.length"
-      class="card space-y-2 p-5 text-sm text-ink-700"
-    >
-      <p v-if="result.unreadRegions.length">
-        회색으로 표시된 {{ result.unreadRegions.length }}개 구간은 글자를 읽지 못해 판정하지
-        못했습니다.
-      </p>
-      <details v-if="result.excludedLines.length">
-        <summary>영양정보·포장 글자 등 판정 제외 {{ result.excludedLines.length }}줄</summary>
-        <ul class="mt-2 list-disc space-y-1 pl-5">
-          <li v-for="(line, index) in result.excludedLines" :key="index">
-            <button type="button" class="text-left underline" @click="jumpTo(line)">
-              {{ imageLabel(line.image) }} · {{ line.text }}
-            </button>
-          </li>
-        </ul>
-      </details>
-    </div>
-    <div class="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]">
+    <p v-if="result.unreadRegions.length" class="card p-5 text-sm text-ink-700">
+      회색으로 표시된 {{ result.unreadRegions.length }}개 구간은 글자를 읽지 못해 판정하지
+      못했습니다.
+    </p>
+    <!-- Images 3 : findings 2. The findings panel stays in view and scrolls on its own -->
+    <div class="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(20rem,2fr)]">
       <section
         aria-labelledby="image-findings-title"
-        class="card space-y-3 p-5 lg:sticky lg:top-4 lg:col-start-2 lg:row-start-1 lg:max-h-[80vh] lg:self-start lg:overflow-y-auto"
+        class="card space-y-3 p-6 [scrollbar-gutter:stable] [scrollbar-width:thin] lg:sticky lg:top-6 lg:col-start-2 lg:row-start-1 lg:max-h-[calc(100vh-3rem)] lg:self-start lg:overflow-y-auto"
       >
         <h2 id="image-findings-title" class="text-xl text-ink-900">이미지에 표시된 판정</h2>
         <p v-if="!findings.length" class="text-sm text-ink-700">번호가 표시된 문구가 없습니다.</p>
@@ -234,5 +226,19 @@ onMounted(load)
         </figure>
       </section>
     </div>
+    <!-- Lines the judge read but left out of judgment. Secondary info, so it sits below and starts collapsed -->
+    <details v-if="result.excludedLines.length" class="card p-5 text-sm text-ink-700">
+      <summary class="cursor-pointer">
+        판정에서 제외한 문구 {{ result.excludedLines.length }}줄 (배송, 결제 안내와 작은 글자)
+      </summary>
+      <ul class="mt-3 list-disc space-y-1 pl-5">
+        <li v-for="(line, index) in result.excludedLines" :key="index">
+          <button type="button" class="text-left underline" @click="jumpTo(line)">
+            [{{ excludedReasonLabels[line.reason] ?? '기타' }}] {{ imageLabel(line.image) }} ·
+            {{ line.text }}
+          </button>
+        </li>
+      </ul>
+    </details>
   </template>
 </template>
