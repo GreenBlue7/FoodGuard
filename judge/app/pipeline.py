@@ -407,7 +407,8 @@ def _check_input(request: JudgeRequest) -> InputCheckOutput | None:
     try:
         prompt = build_prompt(_PROMPT_INPUT_CHECK, _input_product(request), request.ad_text)
         return generate_json(prompt, InputCheckOutput)
-    except LlmError:
+    except Exception:
+        # 덧붙인 점검이라 어떤 오류가 나도 판정 결과는 돌려준다
         logger.exception("[%s] 입력 점검 실패. 판정 결과만 돌려준다", request.request_id)
         return None
 
