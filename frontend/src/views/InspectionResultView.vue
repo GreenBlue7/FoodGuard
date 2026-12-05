@@ -48,7 +48,7 @@ const headline = computed(() => {
   switch (status.value) {
     case 'PENDING':
     case 'RUNNING':
-      return `검사 중입니다… (작업 번호 #${props.jobId})`
+      return `Job ID #${props.jobId})`
     case 'DONE':
       return '검사가 끝났습니다.'
     case 'FAILED':

@@ -28,7 +28,7 @@ const items: NavItem[] = [
     to: 'inspect',
     label: '광고 문구 검사',
     icon: 'shield',
-    activeOn: ['inspect', 'inspection-result'],
+    activeOn: ['inspect', 'inspection-result', 'inspection-report', 'inspection-batch'],
   },
   {
     to: 'history',

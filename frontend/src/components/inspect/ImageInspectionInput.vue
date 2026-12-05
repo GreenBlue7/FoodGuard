@@ -75,10 +75,7 @@ async function submit() {
 <template>
   <section aria-labelledby="image-section-title" class="card flex min-w-0 flex-col gap-5 p-6">
     <h2 id="image-section-title" class="text-xl text-ink-900">광고 이미지</h2>
-    <p class="text-sm text-ink-700">
-      PNG 또는 JPEG 1~10장. 한 장당 50 MiB, 합계 100 MiB까지 올릴 수 있습니다. 긴 캡처는 통째로
-      올리면 이미지 경계에서 문장이 끊기는 일을 줄일 수 있습니다.
-    </p>
+    <p class="text-sm text-ink-700">PNG, JPEG 최대 10장 (장당 50MB, 합계 100MB)</p>
     <input
       type="file"
       accept=".jpg,.jpeg,.png,image/jpeg,image/png"
@@ -139,7 +136,7 @@ async function submit() {
       :disabled="!productReady || images.length === 0 || submitting"
       @click="submit"
     >
-      {{ submitting ? '이미지 접수 중…' : '이미지 검사하기' }}
+      {{ submitting ? '이미지 접수 중…' : '이미지 검사' }}
     </button>
   </section>
 </template>
