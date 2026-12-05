@@ -87,7 +87,7 @@ class Recheck(str, Enum):
 
     OK = "OK"  # 그대로 정상
     TESTIMONIAL = "TESTIMONIAL"  # 소비자 후기·체험기로 몸의 효과를 말함
-    STRONGER_CLAIM = "STRONGER_CLAIM"  # 인정받은 기능성을 단정·과장해서 말함 (DOWN, CUT, 마법, 입증 등)
+    STRONGER_CLAIM = "STRONGER_CLAIM"  # 인정받은 기능성을 단정·과장해서 말함 (타파, 저격, 마법, 입증 등)
     UNAPPROVED_EFFECT = "UNAPPROVED_EFFECT"  # 인정받지 않은 몸의 효과를 내비침 (흡수율, 세포 활성 등)
     FACT_CLAIM = "FACT_CLAIM"  # 등록 정보로 확인해야 하는 사실 주장 (순도·100%·오직·최초·권장량)
     AUTHORITY = "AUTHORITY"  # 식약처·전문가·특허가 제품을 인정·보증하는 것처럼 보임

@@ -149,8 +149,9 @@ def test_판정에서_식품이_아닌_광고는_보류로_돌려준다(fake):
     assert {r.status for r in response.results} == {Status.HOLD}
 
 
-def test_입력_점검이_실패해도_판정_결과는_돌려준다(fake):
-    fake["check"] = LlmError("시간 초과")
+@pytest.mark.parametrize("error", [LlmError("시간 초과"), RuntimeError("처음 보는 오류")])
+def test_입력_점검이_실패해도_판정_결과는_돌려준다(fake, error):
+    fake["check"] = error
     response = run()
     assert {r.status for r in response.results} == {Status.OK}
 
