@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { ApiError } from '@/api/errors'
 import { inspectionApi } from '@/api/inspection'
 import { useInspectionStore } from '@/stores/inspection'
+import BaseIcon from '@/components/ui/BaseIcon.vue'
 
 const props = defineProps<{ productReady: boolean }>()
 const store = useInspectionStore()
@@ -76,15 +77,25 @@ async function submit() {
   <section aria-labelledby="image-section-title" class="card flex min-w-0 flex-col gap-5 p-6">
     <h2 id="image-section-title" class="text-xl text-ink-900">광고 이미지</h2>
     <p class="text-sm text-ink-700">PNG, JPEG 최대 10장 (장당 50MB, 합계 100MB)</p>
-    <input
-      type="file"
-      accept=".jpg,.jpeg,.png,image/jpeg,image/png"
-      multiple
-      aria-label="광고 이미지 선택"
-      class="w-full rounded-xl border border-black/10 p-3 text-sm"
-      :disabled="submitting || images.length === maxFiles"
-      @change="add"
-    />
+    <!-- The native file input is visually hidden; the label is the click target and focus ring -->
+    <label
+      class="flex cursor-pointer flex-col items-center gap-2 rounded-2xl border border-dashed border-black/20 bg-white/60 px-6 py-8 text-center transition hover:border-primary hover:bg-white has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-40 has-[:focus-visible]:border-primary has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-accent/40"
+    >
+      <BaseIcon name="upload" :size="24" class="text-ink-700" />
+      <span class="text-sm text-ink-900">
+        {{ images.length === 0 ? '이미지 선택' : '이미지 추가' }}
+      </span>
+      <span class="text-xs tabular-nums text-ink-600">{{ images.length }} / {{ maxFiles }}장</span>
+      <input
+        type="file"
+        accept=".jpg,.jpeg,.png,image/jpeg,image/png"
+        multiple
+        aria-label="광고 이미지 선택"
+        class="sr-only"
+        :disabled="submitting || images.length === maxFiles"
+        @change="add"
+      />
+    </label>
     <div v-if="images.length > 0" class="space-y-2">
       <p class="text-sm text-ink-700">아래 순서대로 위에서부터 검사합니다.</p>
       <ol class="divide-y divide-black/10">
