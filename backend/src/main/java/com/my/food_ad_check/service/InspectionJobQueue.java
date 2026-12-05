@@ -144,6 +144,10 @@ public class InspectionJobQueue {
             record.setExtractedAdText(imageResult.path("adText").asText());
             db.update("INSERT INTO inspection_image_results(job_id,result_json) VALUES(?,?)",
                     claim.jobId(), encode(imageResult));
+            db.update("""
+                    INSERT INTO inspection_original_images(job_id,position,content_type,content)
+                    SELECT job_id,position,content_type,content FROM inspection_job_images WHERE job_id=?
+                    """, claim.jobId());
         }
         records.saveAndFlush(record);
         db.update("DELETE FROM inspection_job_queue WHERE job_id=? AND claim_token=?", claim.jobId(), claim.token());
@@ -158,6 +162,12 @@ public class InspectionJobQueue {
     public Optional<String> imageResult(long jobId) {
         return db.queryForList("SELECT result_json FROM inspection_image_results WHERE job_id=?", String.class, jobId)
                 .stream().findFirst();
+    }
+
+    public Optional<InspectionImage> originalImage(long jobId, int position) {
+        return db.query("SELECT content_type,content FROM inspection_original_images WHERE job_id=? AND position=?",
+                (rs, row) -> new InspectionImage(rs.getString("content_type"), rs.getBytes("content"), null),
+                jobId, position).stream().findFirst();
     }
 
     @Transactional

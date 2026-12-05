@@ -53,13 +53,18 @@ No real API keys, users, product rows, inspection records or mail are included.
 
 ## Migration behavior and upgrades
 
-`migrate.sh` applies the numbered backend migrations (currently `001` through `015`) and the judge-owned cases schema,
+`migrate.sh` applies the numbered backend migrations (currently `001` through `016`) and the judge-owned cases schema,
 in order. A PostgreSQL advisory lock serializes migration processes. Each SQL file
 and its SHA-256 history row commit atomically. A second run skips unchanged files;
 editing an already applied file stops startup. Add a new numbered migration for
 future changes. Legacy BEGIN/COMMIT lines are removed only in the execution copy.
 Checksums normalize CRLF to LF so Windows/Linux checkouts represent the same SQL.
 Database and backend timestamps use Asia/Seoul, matching existing local records.
+
+Deploy migration `016` with the backend that accepts Judge's original-image coordinates.
+Completed image inspections retain uploads in PostgreSQL for authenticated history
+viewing and those uploads are included in database backups. Earlier completed
+inspections continue to display their stored rendered pages.
 
 The migration service runs before backend startup and is rerun on subsequent
 Compose deployments. To explicitly rerun it during maintenance:
@@ -72,7 +77,7 @@ docker compose --env-file deploy/.env -f deploy/compose.yml run --rm migrate
 that already contains products without migration history. Do not initialize it,
 delete its volume or fabricate migration history. Back up and restore a copy first.
 For the current manually managed local database, 001–009 were already applied;
-Apply missing migrations through `014_product_sync_runs.sql` before starting this backend version.
+Apply missing migrations through `016_inspection_original_images.sql` before starting this backend version.
 Migrating an existing deployment to the managed runner needs a separate audited
 baseline procedure. Fresh production volumes are independent of local volumes.
 

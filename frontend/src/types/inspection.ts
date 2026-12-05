@@ -44,24 +44,36 @@ export interface InspectionJob {
   layer2: Layer2Result | null // DONE일 때만
 }
 
-export interface ImageLocation {
-  page: number
-  box: [number, number, number, number]
+type ImageBox = [number, number, number, number]
+export type ImageLocation = { image: number; box: ImageBox }
+
+export interface InspectionImageInfo {
+  index: number
+  width: number
+  height: number
+  renderedPage?: string
 }
 
-export interface ImageInspectionResult {
-  pages: { index: number; imageIndex: number; width: number; height: number; image: string }[]
+interface ImageInspectionFields<Reference> {
   results: {
     sentenceIds: string[]
     mark: 'VIOLATION' | 'REVIEW' | 'HOLD' | 'APPROVED' | null
     number: number | null
     reason: string
     revision: string | null
-    locations: ImageLocation[]
+    locations: (Reference & { box: ImageBox })[]
   }[]
   sentences: { id: string; text: string }[]
-  excludedLines: (ImageLocation & { text: string; reason: string })[]
-  unreadRegions: { page: number; top: number; bottom: number }[]
+  excludedLines: (Reference & { box: ImageBox; text: string; reason: string })[]
+  unreadRegions: (Reference & { top: number; bottom: number })[]
+}
+
+export type ImageInspectionResult = ImageInspectionFields<{ image: number }> & {
+  images: InspectionImageInfo[]
+}
+
+export type LegacyImageInspectionResult = ImageInspectionFields<{ page: number }> & {
+  pages: { index: number; width: number; height: number; image: string }[]
 }
 
 // 원문 안의 위치

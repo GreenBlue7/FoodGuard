@@ -12,6 +12,8 @@ import com.my.food_ad_check.dto.FastApiResponse;
 import java.net.SocketTimeoutException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestTemplate;
 
@@ -59,6 +61,31 @@ class AiJudgmentServiceTests {
                         "mock", "none", 1L));
 
         assertEquals("DONE", service.requestJudgmentOutcome(request("😊광고")).status());
+    }
+
+    @Test
+    void imageMetadataWithoutRenderedPagesIsAccepted() {
+        assertEquals("DONE", imageOutcome("""
+                [{"index":0,"width":100,"height":250}]
+                """).status());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"[]", "[{\"index\":1,\"width\":100,\"height\":250}]",
+            "[{\"index\":0,\"width\":0,\"height\":250}]",
+            "[{\"index\":0,\"width\":100,\"height\":250},{\"index\":1,\"width\":100,\"height\":250}]"})
+    void invalidImageMetadataIsRejected(String images) {
+        assertEquals("IMAGE_JUDGE_FAILED", imageOutcome(images).failureCode());
+    }
+
+    private AiJudgmentService.ImageJudgmentOutcome imageOutcome(String images) {
+        when(restTemplate.postForObject(eq("http://localhost/judge/image"), any(), eq(String.class)))
+                .thenReturn("""
+                        {"adText":"광고","sentences":[{"id":"s1","text":"광고","start":0,"end":2}],
+                         "results":[],"model":"mock","images":%s,"excludedLines":[],"unreadRegions":[]}
+                        """.formatted(images));
+        return service.requestImageJudgmentOutcome(request(""),
+                List.of(new InspectionImage("image/png", new byte[]{1}, null)));
     }
 
     private static FastApiRequest request(String adText) {

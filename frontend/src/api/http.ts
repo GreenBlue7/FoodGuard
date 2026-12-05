@@ -8,7 +8,7 @@ interface RequestOptions {
   // false: 로그인·회원가입·갱신처럼 Access Token 없이 보내는 요청. 401이 와도 세션 만료로 보지 않음
   auth?: boolean
   retried?: boolean // 내부용: 갱신 후 다시 보낸 요청이면 true (한 번만 재시도)
-  responseType?: 'json' | 'html'
+  responseType?: 'json' | 'html' | 'image'
 }
 
 // 세션이 만료됐을 때 할 일 (로그인 화면으로 이동 등)
@@ -53,7 +53,7 @@ function expireSession(method: string, path: string): never {
 }
 
 // 백엔드 API 공통 요청 함수
-// 2xx이면서 본문이 JSON인 응답만 성공으로 보고 파싱해 반환
+// 기본 응답은 JSON. HTML 리포트와 검사 이미지는 별도 형식으로 요청
 // 204 → undefined
 // 404 → NotFoundError
 // 로그인 상태에서 보낸 요청의 401 → 한 번 갱신해서 다시 보냄. 갱신도 실패하면 SessionExpiredError
@@ -69,7 +69,9 @@ export async function request<T>(
   }: RequestOptions = {},
 ): Promise<T> {
   const headers = new Headers({
-    Accept: responseType === 'html' ? 'text/html' : 'application/json',
+    Accept: { html: 'text/html', json: 'application/json', image: 'image/png, image/jpeg' }[
+      responseType
+    ],
   })
   const formData = body instanceof FormData ? body : null
   if (body !== undefined && !formData) headers.set('Content-Type', 'application/json')
@@ -126,6 +128,12 @@ export async function request<T>(
   }
   // 백엔드 대신 HTML 오류 페이지 등이 돌아온 경우를 걸러냄
   const contentType = response.headers.get('Content-Type') ?? ''
+  if (responseType === 'image') {
+    if (!/^image\/(png|jpeg)(?:;|$)/i.test(contentType)) {
+      throw new ApiError(`이미지 응답을 읽지 못했습니다: ${method} ${path}`, response.status)
+    }
+    return (await response.blob()) as T
+  }
   if (responseType === 'html') {
     if (!contentType.includes('text/html')) {
       throw new ApiError(`HTML 리포트가 아닌 응답입니다: ${method} ${path}`, response.status)

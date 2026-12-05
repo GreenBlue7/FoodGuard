@@ -111,7 +111,7 @@ class AsyncInspectionHttpTests {
         assertEquals("광고 문구.", records.findById(id).orElseThrow().getAdText());
     }
 
-    @Test void imagePagesAreServedSeparatelyToTheirOwnerAfterQueuedUploadsAreRemoved() throws Exception {
+    @Test void imageMetadataAndOriginalAreServedOnlyToTheirOwnerAfterQueueCleanup() throws Exception {
         var bytes = new ByteArrayOutputStream();
         ImageIO.write(new BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB), "PNG", bytes);
         var image = new MockMultipartFile("images", "ad.png", "image/png", bytes.toByteArray());
@@ -122,10 +122,11 @@ class AsyncInspectionHttpTests {
         long id = json.readTree(submitted).path("jobId").asLong();
         String job = "/api/inspections/" + id;
         mvc.perform(get(job + "/image-result").with(auth)).andExpect(status().isNotFound());
+        mvc.perform(get(job + "/images/0").with(auth)).andExpect(status().isNotFound());
         assertEquals(1, queue.images(id).size());
 
         var result = json.readTree("""
-                {"adText":"광고 문구.","pages":[{"index":0}],"excludedLines":[],"unreadRegions":[]}
+                {"adText":"광고 문구.","images":[{"index":0,"width":8,"height":8}],"excludedLines":[],"unreadRegions":[]}
                 """);
         when(judge.requestImageJudgmentOutcome(any(), anyList())).thenReturn(
                 new AiJudgmentService.ImageJudgmentOutcome(answer(), result, "DONE", null));
@@ -134,9 +135,16 @@ class AsyncInspectionHttpTests {
         mvc.perform(get(job).with(auth)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.inspectionKind").value("IMAGE"))
                 .andExpect(jsonPath("$.request.adText").value("광고 문구."))
-                .andExpect(jsonPath("$.pages").doesNotExist());
+                .andExpect(jsonPath("$.images").doesNotExist());
         mvc.perform(get(job + "/image-result").with(auth)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.pages[0].index").value(0));
+                .andExpect(jsonPath("$.images[0].index").value(0));
+        mvc.perform(get(job + "/images/0").with(auth)).andExpect(status().isOk())
+                .andExpect(content().contentType("image/png"))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(content().bytes(bytes.toByteArray()));
+        mvc.perform(get(job + "/images/1").with(auth)).andExpect(status().isNotFound());
+        mvc.perform(get(job + "/images/0").with(jwt().jwt(j -> j.subject("999999999"))))
+                .andExpect(status().isNotFound());
         mvc.perform(get(job + "/image-result").with(jwt().jwt(j -> j.subject("999999999"))))
                 .andExpect(status().isNotFound());
         verify(judge, never()).requestJudgmentOutcome(any());
