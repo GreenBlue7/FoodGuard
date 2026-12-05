@@ -1,6 +1,7 @@
 import type {
   InspectionJob,
   ImageInspectionResult,
+  LegacyImageInspectionResult,
   InspectionRequest,
   Product,
   InspectionHistoryPage,
@@ -23,6 +24,7 @@ export interface InspectionApi {
   createInspection(req: InspectionRequest): Promise<{ jobId: string }>
   createImage(req: Omit<InspectionRequest, 'adText'>, images: File[]): Promise<{ jobId: string }>
   getImageResult(jobId: string): Promise<ImageInspectionResult>
+  getOriginalImage(jobId: string, position: number): Promise<Blob>
   createBatch(items: InspectionRequest[]): Promise<{ items: { index: number; jobId: string }[] }>
   // 없는 jobId면 NotFoundError(./errors)로 reject
   getJob(jobId: string): Promise<InspectionJob>
@@ -44,8 +46,35 @@ export const inspectionApi: InspectionApi = {
     for (const image of images) body.append('images', image)
     return request<{ jobId: string }>(`${ENDPOINTS.inspections}/image`, { method: 'POST', body })
   },
-  getImageResult(jobId) {
-    return request<ImageInspectionResult>(`${ENDPOINTS.inspection(jobId)}/image-result`)
+  async getImageResult(jobId) {
+    const result = await request<ImageInspectionResult | LegacyImageInspectionResult>(
+      `${ENDPOINTS.inspection(jobId)}/image-result`,
+    )
+    if ('images' in result) return result
+    // Earlier results contain pre-rendered pages; their upload bytes were already discarded.
+    return {
+      images: result.pages.map(({ index, width, height, image }) => ({
+        index,
+        width,
+        height,
+        renderedPage: image,
+      })),
+      sentences: result.sentences,
+      results: result.results.map((finding) => ({
+        ...finding,
+        locations: finding.locations.map(({ page, box }) => ({ image: page, box })),
+      })),
+      excludedLines: result.excludedLines.map(({ page, ...line }) => ({ ...line, image: page })),
+      unreadRegions: result.unreadRegions.map(({ page, ...region }) => ({
+        ...region,
+        image: page,
+      })),
+    }
+  },
+  getOriginalImage(jobId, position) {
+    return request<Blob>(`${ENDPOINTS.inspection(jobId)}/images/${position}`, {
+      responseType: 'image',
+    })
   },
   createBatch(items) {
     return request<{ items: { index: number; jobId: string }[] }>(

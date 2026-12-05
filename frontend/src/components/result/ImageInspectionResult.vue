@@ -1,18 +1,39 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, shallowRef } from 'vue'
 import { inspectionApi } from '@/api/inspection'
-import type { ImageInspectionResult, ImageLocation } from '@/types/inspection'
+import InspectionImageSource from './InspectionImageSource.vue'
+import type { ImageInspectionResult, ImageLocation, InspectionImageInfo } from '@/types/inspection'
 
 const props = defineProps<{ jobId: string }>()
 const result = shallowRef<ImageInspectionResult | null>(null)
 const loadFailed = ref(false)
 const selection = shallowRef<ImageLocation | null>(null)
-const imagePages = ref<HTMLElement | null>(null)
+const imageResults = ref<HTMLElement | null>(null)
 const marks = {
-  VIOLATION: { label: '위반', class: 'text-red-800 bg-red-50' },
-  REVIEW: { label: '검토 필요', class: 'text-orange-800 bg-orange-50' },
-  HOLD: { label: '판단 보류', class: 'text-blue-800 bg-blue-50' },
-  APPROVED: { label: '인정 기능성 범위', class: 'text-emerald-800 bg-emerald-50' },
+  VIOLATION: {
+    label: '위반',
+    class: 'text-red-800 bg-red-50',
+    border: 'border-red-600',
+    badge: 'bg-red-700',
+  },
+  REVIEW: {
+    label: '검토 필요',
+    class: 'text-orange-800 bg-orange-50',
+    border: 'border-orange-500',
+    badge: 'bg-orange-700',
+  },
+  HOLD: {
+    label: '판단 보류',
+    class: 'text-blue-800 bg-blue-50',
+    border: 'border-blue-600',
+    badge: 'bg-blue-700',
+  },
+  APPROVED: {
+    label: '인정 기능성 범위',
+    class: 'text-emerald-800 bg-emerald-50',
+    border: 'border-emerald-600',
+    badge: 'bg-emerald-700',
+  },
 }
 
 const findings = computed(() => {
@@ -36,7 +57,7 @@ const findings = computed(() => {
       for (const location of locations) {
         if (
           !current.locations.some(
-            (other) => other.page === location.page && String(other.box) === String(location.box),
+            (other) => other.image === location.image && String(other.box) === String(location.box),
           )
         ) {
           current.locations.push(location)
@@ -59,6 +80,10 @@ const findings = computed(() => {
   return [...groups.values()].sort((a, b) => a.number - b.number)
 })
 
+function imageLabel(index: number) {
+  return result.value?.images[index]?.renderedPage ? `${index + 1}페이지` : `${index + 1}번 이미지`
+}
+
 async function load() {
   loadFailed.value = false
   try {
@@ -71,18 +96,18 @@ async function load() {
 async function jumpTo(location: ImageLocation) {
   selection.value = location
   await nextTick()
-  const focusedBox = imagePages.value?.querySelector<HTMLElement>('[data-selected-location]')
+  const focusedBox = imageResults.value?.querySelector<HTMLElement>('[data-selected-location]')
   focusedBox?.scrollIntoView({ block: 'center', inline: 'nearest' })
   focusedBox?.focus({ preventScroll: true })
 }
 
-function highlightStyle(page: ImageInspectionResult['pages'][number], box: ImageLocation['box']) {
+function highlightStyle(image: InspectionImageInfo, box: ImageLocation['box']) {
   const [left, top, right, bottom] = box
   return {
-    left: `${(100 * left) / page.width}%`,
-    top: `${(100 * top) / page.height}%`,
-    width: `${(100 * (right - left)) / page.width}%`,
-    height: `${(100 * (bottom - top)) / page.height}%`,
+    left: `${(100 * left) / image.width}%`,
+    top: `${(100 * top) / image.height}%`,
+    width: `${(100 * (right - left)) / image.width}%`,
+    height: `${(100 * (bottom - top)) / image.height}%`,
   }
 }
 
@@ -109,7 +134,7 @@ onMounted(load)
         <ul class="mt-2 list-disc space-y-1 pl-5">
           <li v-for="(line, index) in result.excludedLines" :key="index">
             <button type="button" class="text-left underline" @click="jumpTo(line)">
-              {{ line.page + 1 }}페이지 · {{ line.text }}
+              {{ imageLabel(line.image) }} · {{ line.text }}
             </button>
           </li>
         </ul>
@@ -147,36 +172,64 @@ onMounted(load)
                 class="underline"
                 @click="jumpTo(location)"
               >
-                {{ location.page + 1 }}페이지 · 위치 {{ index + 1 }}
+                {{ imageLabel(location.image) }} · 위치 {{ index + 1 }}
               </button>
             </div>
           </li>
         </ol>
       </section>
       <section
-        ref="imagePages"
+        ref="imageResults"
         aria-label="검사한 이미지"
         class="min-w-0 space-y-5 lg:col-start-1 lg:row-start-1"
       >
-        <figure v-for="page in result.pages" :key="page.index" class="space-y-2">
-          <figcaption class="text-sm text-ink-700">{{ page.index + 1 }}페이지</figcaption>
-          <div class="relative overflow-hidden rounded-lg border border-black/10 bg-white">
-            <img
-              :src="page.image"
-              :alt="`광고 이미지 ${page.index + 1}페이지`"
-              :width="page.width"
-              :height="page.height"
-              class="block h-auto w-full"
-              loading="lazy"
-            />
-            <span
-              v-if="selection?.page === page.index"
-              data-selected-location
-              tabindex="-1"
-              :aria-label="`${page.index + 1}페이지에서 선택한 문구 위치`"
-              class="pointer-events-none absolute rounded-sm border-2 border-indigo-700 bg-indigo-500/10 focus:ring-2 focus:ring-indigo-400"
-              :style="highlightStyle(page, selection.box)"
-            />
+        <figure v-for="image in result.images" :key="image.index" class="space-y-2">
+          <figcaption class="text-sm text-ink-700">{{ imageLabel(image.index) }}</figcaption>
+          <div class="overflow-hidden rounded-lg border border-black/10 bg-white">
+            <div class="relative" :style="{ aspectRatio: `${image.width} / ${image.height}` }">
+              <InspectionImageSource
+                :job-id="jobId"
+                :image="image"
+                :label="imageLabel(image.index)"
+              />
+              <template v-if="!image.renderedPage">
+                <span
+                  v-for="(region, index) in result.unreadRegions.filter(
+                    (item) => item.image === image.index,
+                  )"
+                  :key="index"
+                  aria-hidden="true"
+                  class="pointer-events-none absolute bg-gray-600/40"
+                  :style="highlightStyle(image, [0, region.top, image.width, region.bottom])"
+                />
+                <template v-for="finding in findings" :key="finding.number">
+                  <span
+                    v-for="(location, index) in finding.locations.filter(
+                      (item) => item.image === image.index,
+                    )"
+                    :key="index"
+                    aria-hidden="true"
+                    class="pointer-events-none absolute rounded border-2"
+                    :class="marks[finding.mark].border"
+                    :style="highlightStyle(image, location.box)"
+                  >
+                    <span
+                      class="absolute top-0 left-0 flex size-5 items-center justify-center rounded-full text-xs font-semibold text-white ring-1 ring-white"
+                      :class="marks[finding.mark].badge"
+                      >{{ finding.number }}</span
+                    >
+                  </span>
+                </template>
+              </template>
+              <span
+                v-if="selection?.image === image.index"
+                data-selected-location
+                tabindex="-1"
+                :aria-label="`${imageLabel(image.index)}에서 선택한 문구 위치`"
+                class="pointer-events-none absolute rounded-sm border-2 border-indigo-700 bg-indigo-500/10 focus:ring-2 focus:ring-indigo-400"
+                :style="highlightStyle(image, selection.box)"
+              />
+            </div>
           </div>
         </figure>
       </section>

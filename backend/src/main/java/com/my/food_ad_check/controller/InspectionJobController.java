@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -316,6 +317,16 @@ public class InspectionJobController {
         String response = inspectionJobQueue.imageResult(record.getId()).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.NOT_FOUND, "완료된 이미지 검사 결과가 없습니다."));
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(response);
+    }
+
+    @GetMapping("/{jobId}/images/{position}")
+    public ResponseEntity<byte[]> originalImage(@AuthenticationPrincipal Jwt jwt, @PathVariable Long jobId,
+                                                @PathVariable int position) {
+        InspectionRecord record = owned(jwt, jobId);
+        InspectionImage image = inspectionJobQueue.originalImage(record.getId(), position).orElseThrow(() ->
+                new ResponseStatusException(HttpStatus.NOT_FOUND, "검사 이미지를 찾을 수 없습니다."));
+        return ResponseEntity.ok().contentType(MediaType.parseMediaType(image.contentType()))
+                .cacheControl(CacheControl.noStore()).body(image.bytes());
     }
 
     @GetMapping("/{jobId}/recommendations")

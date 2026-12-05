@@ -90,7 +90,7 @@ public class AiJudgmentService {
                 String text = imageResult.path("adText").asText();
                 var response = json.readerFor(FastApiResponse.class)
                         .without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).<FastApiResponse>readValue(imageResult);
-                if (!text.isBlank() && validPages(imageResult.path("pages")) && isComplete(response, text)
+                if (!text.isBlank() && validImages(imageResult.path("images"), images.size()) && isComplete(response, text)
                         && imageResult.path("excludedLines").isArray() && imageResult.path("unreadRegions").isArray()) {
                     return new ImageJudgmentOutcome(response, imageResult, "DONE", null);
                 }
@@ -108,15 +108,19 @@ public class AiJudgmentService {
         return imageFailure("FAILED", "IMAGE_JUDGE_FAILED");
     }
 
-    private static boolean validPages(JsonNode pages) {
-        if (!pages.isArray() || pages.isEmpty()) return false;
-        for (int i = 0; i < pages.size(); i++) {
-            var page = pages.get(i);
-            if (page.path("index").asInt(-1) != i || page.path("height").asInt() <= 0
-                    || page.path("width").asInt() <= 0
-                    || !page.path("image").asText().startsWith("data:image/jpeg;base64,")) return false;
+    private static boolean validImages(JsonNode images, int uploadedCount) {
+        if (!images.isArray() || images.isEmpty() || images.size() != uploadedCount) return false;
+        for (int i = 0; i < images.size(); i++) {
+            var image = images.get(i);
+            var index = image.path("index");
+            if (!index.isIntegralNumber() || !index.canConvertToInt() || index.intValue() != i
+                    || !positiveInt(image.path("width")) || !positiveInt(image.path("height"))) return false;
         }
         return true;
+    }
+
+    private static boolean positiveInt(JsonNode value) {
+        return value.isIntegralNumber() && value.canConvertToInt() && value.intValue() > 0;
     }
 
     private static ImageJudgmentOutcome imageFailure(String status, String code) {
