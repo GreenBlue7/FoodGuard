@@ -8,6 +8,10 @@ import InputValidationPanel from '@/components/result/InputValidationPanel.vue'
 import ImageInspectionResult from '@/components/result/ImageInspectionResult.vue'
 import Layer2Panel from '@/components/result/Layer2Panel.vue'
 import ReinspectPanel from '@/components/result/ReinspectPanel.vue'
+import InputCheckNotice from '@/components/result/InputCheckNotice.vue'
+import { inputCheckOf } from '@/utils/inputCheck'
+import { formatDuration, useElapsedSeconds } from '@/composables/useElapsedSeconds'
+import { countCodePoints } from '@/utils/text'
 import BaseIcon from '@/components/ui/BaseIcon.vue'
 import { isInProgress, useInspectionJob } from '@/composables/useInspectionJob'
 import type { ProductInfoSource, Verdict } from '@/types/inspection'
@@ -38,10 +42,26 @@ const inProgress = computed(
 const canRetry = computed(
   () => job.value !== null && (status.value === 'FAILED' || status.value === 'TIMEOUT'),
 )
+// The judge reports no per-step progress, so the bar shows elapsed time against a typical duration.
+// Measured by the judge owner: sales page text ~90s, 3 images ~90s, short copy 10-30s
+const elapsedSeconds = useElapsedSeconds(() => job.value?.createdAt, inProgress)
+const typicalSeconds = computed(() =>
+  !isImage.value && countCodePoints(job.value?.request.adText ?? '') <= 100 ? 30 : 90,
+)
+const runningLong = computed(() => elapsedSeconds.value > typicalSeconds.value * 2)
+
+// Text results only. Image results run the same check inside ImageInspectionResult
+const inputCheck = computed(() => {
+  const findings = status.value === 'DONE' && !isImage.value ? job.value?.layer2?.findings : undefined
+  return findings ? inputCheckOf(findings.map((finding) => finding.reason)) : null
+})
+// A non-food ad was not judged, so its REVIEW verdicts are not real findings
+const notJudged = computed(() => inputCheck.value?.kind === 'NOT_FOOD')
 // Re-inspection is offered only for text results that flagged something to fix
 const canReinspect = computed(
   () =>
     !isImage.value &&
+    !notJudged.value &&
     (job.value?.layer2?.findings.some(
       (finding) => finding.verdict === 'VIOLATION' || finding.verdict === 'REVIEW',
     ) ??
@@ -83,7 +103,7 @@ const productInfoNotice = computed(() =>
 // 판정이 끝난 경우에만 판정별 건수를 셈
 const verdictStats = computed(() => {
   const findings = status.value === 'DONE' ? job.value?.layer2?.findings : undefined
-  if (!findings || isImage.value) return []
+  if (!findings || isImage.value || notJudged.value) return []
   return (
     (['VIOLATION', 'REVIEW', 'OK', 'HOLD'] as const)
       .map((verdict) => ({
@@ -179,15 +199,25 @@ async function retry() {
         </dl>
 
         <!-- 진행률 없는 진행 바(aria-valuenow 없음). 빗금 트랙 위로 노란 막대가 지나감 -->
-        <div
-          v-if="inProgress"
-          role="progressbar"
-          aria-label="검사 진행 상황"
-          class="my-auto h-4 overflow-hidden rounded-full bg-hatch ring-1 ring-black/5"
-        >
+        <div v-if="inProgress" class="my-auto space-y-2">
           <div
-            class="h-full w-1/3 animate-progress-slide rounded-full bg-accent motion-reduce:w-full motion-reduce:animate-none motion-reduce:bg-accent/50"
-          />
+            role="progressbar"
+            aria-label="검사 진행 상황"
+            class="h-4 overflow-hidden rounded-full bg-hatch ring-1 ring-black/5"
+          >
+            <div
+              class="h-full w-1/3 animate-progress-slide rounded-full bg-accent motion-reduce:w-full motion-reduce:animate-none motion-reduce:bg-accent/50"
+            />
+          </div>
+          <!-- Screen readers already hear the headline; ticking seconds would be noise -->
+          <p class="flex justify-between px-1 text-sm text-ink-700 tabular-nums" aria-hidden="true">
+            <span>{{ formatDuration(elapsedSeconds) }} 경과</span>
+            <span>{{
+              runningLong
+                ? '평소보다 오래 걸리고 있습니다'
+                : `보통 ${formatDuration(typicalSeconds)} 안팎 걸립니다`
+            }}</span>
+          </p>
         </div>
 
         <button
@@ -248,11 +278,10 @@ async function retry() {
       :key="props.jobId"
       :job-id="props.jobId"
     />
-    <Layer2Panel
-      v-else-if="status === 'DONE' && job?.layer2"
-      :layer2="job.layer2"
-      :ad-text="job.request.adText"
-    />
+    <template v-else-if="status === 'DONE' && job?.layer2">
+      <InputCheckNotice v-if="inputCheck" :notice="inputCheck" />
+      <Layer2Panel :layer2="job.layer2" :ad-text="job.request.adText" :not-judged="notJudged" />
+    </template>
     <ReinspectPanel
       v-if="status === 'DONE' && canReinspect && job?.layer2"
       :key="props.jobId"

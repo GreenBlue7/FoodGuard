@@ -7,9 +7,16 @@ import BaseIcon from '@/components/ui/BaseIcon.vue'
 import type { Finding, Layer2Result, Sentence } from '@/types/inspection'
 import { VERDICT_SEVERITY } from '@/utils/verdict'
 
-const { layer2, adText } = defineProps<{
+const {
+  layer2,
+  adText,
+  notJudged = false,
+} = defineProps<{
   layer2: Layer2Result
   adText: string // 검사한 원문 전체 (job.request.adText)
+  // The judge skipped this ad (not a food ad). Its REVIEW verdicts are placeholders, so show no
+  // cards or highlights; the parent shows the explanation above this panel
+  notJudged?: boolean
 }>()
 
 // VIOLATION → REVIEW → HOLD → OK 순. props 배열을 바꾸지 않도록 복사해서 정렬한다.
@@ -58,7 +65,7 @@ onBeforeUnmount(() => clearTimeout(emphasisTimer))
           <HighlightedText
             :text="adText"
             :sentences="layer2.sentences"
-            :findings="layer2.findings"
+            :findings="notJudged ? [] : layer2.findings"
             :emphasized="emphasized"
           />
         </div>
@@ -66,9 +73,16 @@ onBeforeUnmount(() => clearTimeout(emphasisTimer))
 
       <div class="space-y-3">
         <h3 class="px-1 text-sm text-ink-700">
-          {{ hasIssues ? `판정 ${sortedFindings.length}건` : '판정 결과' }}
+          {{ hasIssues && !notJudged ? `판정 ${sortedFindings.length}건` : '판정 결과' }}
         </h3>
-        <div v-if="hasIssues" class="space-y-4">
+        <p
+          v-if="notJudged"
+          class="flex items-center gap-2 rounded-[1.75rem] border border-black/10 bg-black/[0.04] px-6 py-5 text-sm text-ink-700"
+        >
+          <BaseIcon name="minus" :size="16" />
+          판정하지 않음
+        </p>
+        <div v-else-if="hasIssues" class="space-y-4">
           <FindingCard
             v-for="finding in sortedFindings"
             :key="finding.id"
