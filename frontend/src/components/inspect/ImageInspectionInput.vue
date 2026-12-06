@@ -102,14 +102,14 @@ async function submit() {
         <li
           v-for="({ file, id }, index) in images"
           :key="id"
-          class="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"
+          class="flex items-center justify-between gap-2 py-2 text-sm"
         >
           <span class="min-w-0 break-all">{{ index + 1 }}. {{ file.name }}</span>
           <div class="flex shrink-0 gap-3">
             <button
               type="button"
               :disabled="submitting || index === 0"
-              class="underline disabled:opacity-35"
+              class="rounded-md border border-black px-2 py-0.5 disabled:opacity-35"
               :aria-label="`${file.name} 위로 이동`"
               @click="move(index, -1)"
             >
@@ -118,7 +118,7 @@ async function submit() {
             <button
               type="button"
               :disabled="submitting || index === images.length - 1"
-              class="underline disabled:opacity-35"
+              class="rounded-md border border-black px-2 py-0.5 disabled:opacity-35"
               :aria-label="`${file.name} 아래로 이동`"
               @click="move(index, 1)"
             >
@@ -127,7 +127,7 @@ async function submit() {
             <button
               type="button"
               :disabled="submitting"
-              class="underline"
+              class="rounded-md border border-red-500 text-red-500 px-2 py-0.5"
               :aria-label="`${file.name} 삭제`"
               @click="remove(index)"
             >

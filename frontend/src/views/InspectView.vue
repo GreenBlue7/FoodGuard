@@ -277,10 +277,6 @@ async function submit() {
       <h2 id="batch-title" class="text-xl text-ink-900">
         접수할 검사 목록 · {{ store.batchDrafts.length }}건
       </h2>
-      <p class="text-sm text-ink-700">
-        각 항목은 제품 하나와 광고 문구 하나입니다. 최대 3건을 함께 접수하고 차례로 검사합니다. AI
-        검사는 항목별로 실행됩니다.
-      </p>
       <ol class="divide-y divide-black/10">
         <li
           v-for="(item, index) in store.batchDrafts"
@@ -294,7 +290,7 @@ async function submit() {
           </div>
           <button
             type="button"
-            class="shrink-0 text-sm underline"
+            class="rounded-md border border-red-500 text-sm text-red-500 px-2 py-0.5"
             :disabled="submitting"
             :aria-label="`${index + 1}번 검사 목록에서 삭제`"
             @click="store.removeBatchDraft(item.id)"
@@ -303,10 +299,6 @@ async function submit() {
           </button>
         </li>
       </ol>
-      <p class="text-xs text-ink-600">
-        목록에 담은 항목만 접수합니다. 작성 중인 문구는 먼저 목록에 담아 주세요. 기존 대기·진행 중인
-        검사도 사용자별 최대 3건 제한에 포함됩니다.
-      </p>
       <p v-if="batchError" role="alert" class="text-sm text-red-700">{{ batchError }}</p>
       <button
         type="button"
