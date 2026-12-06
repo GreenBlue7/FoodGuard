@@ -71,7 +71,7 @@ async function logout() {
 </script>
 
 <template>
-  <header class="flex items-center gap-3 py-6">
+  <header class="flex flex-wrap items-center gap-3 py-6">
     <!-- 로고 모양은 BrandLogo에 있음. 링크의 group 클래스가 마크 회전 효과를 켬 -->
     <RouterLink :to="{ name: 'inspect' }" class="group">
       <BrandLogo />
@@ -110,7 +110,7 @@ async function logout() {
     </button>
 
     <!-- 로그인한 계정과 로그아웃 -->
-    <div class="flex items-center gap-3">
+    <div class="flex flex-wrap items-center gap-3">
       <!-- Company name is optional at signup; without it only the email is shown, as before -->
       <div v-if="authStore.user" class="flex max-w-56 flex-col items-end leading-tight">
         <span v-if="authStore.user.companyName" class="max-w-full truncate text-sm text-ink-900">
@@ -123,6 +123,12 @@ async function logout() {
           {{ authStore.user.email }}
         </span>
       </div>
+      <a
+        href="/email/settings"
+        class="rounded-full bg-white/60 px-4 py-3.5 text-sm text-ink-900 transition-colors hover:bg-white"
+      >
+        이메일 알림 설정
+      </a>
       <button
         type="button"
         class="rounded-full bg-white/60 px-5 py-3.5 text-sm text-ink-900 transition-colors hover:bg-white"
