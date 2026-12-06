@@ -25,6 +25,13 @@ class InspectionReportRendererTests {
         assertTrue(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
     }
 
+    @Test void printsTheRequestingCompanyAndEscapesIt() {
+        String withCompany = InspectionReportRenderer.render(record("{\"layer2\":{\"findings\":[]}}"), "테스트 <b>상사</b>");
+        assertTrue(withCompany.contains("<th scope='row'>의뢰 업체</th><td>테스트 &lt;b&gt;상사&lt;/b&gt;</td>"));
+        String withoutCompany = InspectionReportRenderer.render(record("{\"layer2\":{\"findings\":[]}}"));
+        assertTrue(withoutCompany.contains("<th scope='row'>의뢰 업체</th><td>기록 없음</td>"));
+    }
+
     @Test void escapesAllResultTextAndRejectsExecutableEvidenceLinks() {
         String html=InspectionReportRenderer.render(record("""
                 {"judgeResponse":{"model":"old","kbVersion":"none","results":[

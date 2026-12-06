@@ -111,9 +111,18 @@ async function logout() {
 
     <!-- 로그인한 계정과 로그아웃 -->
     <div class="flex items-center gap-3">
-      <span v-if="authStore.user" class="max-w-56 truncate text-sm text-ink-600">
-        {{ authStore.user.email }}
-      </span>
+      <!-- Company name is optional at signup; without it only the email is shown, as before -->
+      <div v-if="authStore.user" class="flex max-w-56 flex-col items-end leading-tight">
+        <span v-if="authStore.user.companyName" class="max-w-full truncate text-sm text-ink-900">
+          {{ authStore.user.companyName }}
+        </span>
+        <span
+          class="max-w-full truncate text-ink-600"
+          :class="authStore.user.companyName ? 'text-xs' : 'text-sm'"
+        >
+          {{ authStore.user.email }}
+        </span>
+      </div>
       <button
         type="button"
         class="rounded-full bg-white/60 px-5 py-3.5 text-sm text-ink-900 transition-colors hover:bg-white"

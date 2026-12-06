@@ -19,6 +19,11 @@ public final class InspectionReportRenderer {
     private record Finding(int index,String verdict,String text,JsonNode data,boolean legacy) { }
 
     public static String render(InspectionRecord record) {
+        return render(record, null);
+    }
+
+    /** @param companyName the requesting user's company name from signup; null or blank prints "기록 없음" */
+    public static String render(InspectionRecord record, String companyName) {
         try {
             JsonNode root=JSON.readTree(record.getResultJson());
             if(root==null || !root.isObject()) throw new IllegalArgumentException("Missing result");
@@ -38,7 +43,7 @@ public final class InspectionReportRenderer {
                     .append(identityRow("제품명",record.getPrdlstNm(),"검토일시",date))
                     .append(identityRow("제조사",record.getBsshNm(),"자료 기준일",metadata.dataAsOf()))
                     .append(identityRow("신고번호",record.getPrdlstReportNo(),"제품 종류",record.getProductType()))
-                    .append(identityRow("검토대상","제출 광고 문구","판정 모델",model))
+                    .append(identityRow("의뢰 업체",companyName,"판정 모델",model))
                     .append("</tbody></table><p class='caption'>제품·자료·판정 정보는 검사 당시 저장된 기록을 기준으로 작성했습니다.</p>");
             body.append("<section class='summary'><h2>검토 결과 요약</h2><p class='summary-line'>총 <strong>").append(findings.size())
                     .append("건</strong>의 판정 항목 중 <strong class='violation'>위반 판정 ").append(violations)
