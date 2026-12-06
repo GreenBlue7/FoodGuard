@@ -7,6 +7,7 @@ import Layer1Panel from '@/components/result/Layer1Panel.vue'
 import InputValidationPanel from '@/components/result/InputValidationPanel.vue'
 import ImageInspectionResult from '@/components/result/ImageInspectionResult.vue'
 import Layer2Panel from '@/components/result/Layer2Panel.vue'
+import ReinspectPanel from '@/components/result/ReinspectPanel.vue'
 import BaseIcon from '@/components/ui/BaseIcon.vue'
 import { isInProgress, useInspectionJob } from '@/composables/useInspectionJob'
 import type { ProductInfoSource, Verdict } from '@/types/inspection'
@@ -36,6 +37,15 @@ const inProgress = computed(
 // 서버가 실패·시간 초과를 확정한 경우에만 새 작업으로 재시도
 const canRetry = computed(
   () => job.value !== null && (status.value === 'FAILED' || status.value === 'TIMEOUT'),
+)
+// Re-inspection is offered only for text results that flagged something to fix
+const canReinspect = computed(
+  () =>
+    !isImage.value &&
+    (job.value?.layer2?.findings.some(
+      (finding) => finding.verdict === 'VIOLATION' || finding.verdict === 'REVIEW',
+    ) ??
+      false),
 )
 
 const headline = computed(() => {
@@ -242,6 +252,13 @@ async function retry() {
       v-else-if="status === 'DONE' && job?.layer2"
       :layer2="job.layer2"
       :ad-text="job.request.adText"
+    />
+    <ReinspectPanel
+      v-if="status === 'DONE' && canReinspect && job?.layer2"
+      :key="props.jobId"
+      :job-id="props.jobId"
+      :ad-text="job.request.adText"
+      :layer2="job.layer2"
     />
   </div>
 </template>
