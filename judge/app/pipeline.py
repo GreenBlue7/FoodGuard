@@ -380,6 +380,7 @@ def run_judge(request: JudgeRequest) -> JudgeResponse:
                 results,
                 judge=lambda texts: _judge_revisions(texts, request),
                 rewrite=lambda asks: _rewrite_revisions(asks, request),
+                product_names=request.product.names if request.product else [],
             )
         except LlmError:
             # 수정안을 확인하지 못했으면 보여 주지 않는다. 판정 결과는 그대로 돌려준다
@@ -413,8 +414,12 @@ def _check_input(request: JudgeRequest) -> InputCheckOutput | None:
         return None
 
 
-def _judge_revisions(texts: list[str], request: JudgeRequest) -> list[tuple[bool, str]]:
-    """수정안을 한 줄에 하나씩 이어 붙여 같은 판정 과정에 넣는다. 수정안의 모든 문장이 정상이어야 통과.
+# 수정안의 문장 판정 중 가장 나쁜 것을 고를 때의 순서
+_SEVERITY = {Status.OK: 0, Status.REVIEW: 1, Status.HOLD: 2, Status.VIOLATION: 3}
+
+
+def _judge_revisions(texts: list[str], request: JudgeRequest) -> list[tuple[Status, str]]:
+    """수정안을 한 줄에 하나씩 이어 붙여 같은 판정 과정에 넣는다. 수정안마다 가장 나쁜 판정과 그 이유를 돌려준다.
 
     페이지 규칙(필수 안내 문구 등)은 페이지 전체를 보는 것이라 수정안에는 쓰지 않는다.
     사실 대조의 근거는 원래 페이지에서 찾는다 (수정안에 남긴 용량·원료 표시의 근거가 원래 페이지에 있다).
@@ -427,7 +432,8 @@ def _judge_revisions(texts: list[str], request: JudgeRequest) -> list[tuple[bool
         end = start + len(" ".join(text.split()))
         judged = [results[s.id] for s in sentences if start <= s.start < end]
         problems = [r for r in judged if r.status is not Status.OK]
-        verdicts.append((bool(judged) and not problems, " ".join(r.reason for r in problems)))
+        worst = max((r.status for r in judged), key=_SEVERITY.get, default=Status.HOLD)  # 읽힌 문장이 없으면 통과시키지 않는다
+        verdicts.append((worst, " ".join(r.reason for r in problems)))
         start = end + 1
     return verdicts
 
