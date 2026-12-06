@@ -23,11 +23,11 @@ export default defineConfig(({ mode }) => {
         '@': fileURLToPath(new URL('./src', import.meta.url)),
       },
     },
-    // 프론트 코드는 상대 경로(/api/...)만
-    // 개발 중에는 이 프록시가, 운영 환경에서는 nginx가 /api 요청을 백엔드로 넘김
+    // 개발 중에는 이 프록시가, 운영 환경에서는 nginx가 API와 이메일 페이지를 백엔드로 넘김
     server: {
       proxy: {
         '/api': { target: apiTarget, changeOrigin: true },
+        '/email/': { target: apiTarget, changeOrigin: true },
       },
     },
   }

@@ -91,7 +91,16 @@ services:
             INSPECTION_WINDOW_SECONDS: ${INSPECTION_WINDOW_SECONDS:-60}
             FOOD_SAFETY_SCHEDULED_REFRESH_ENABLED: "false"
             FOOD_SAFETY_IMPORT_ENABLED: "false"
-            NOTIFICATION_EMAIL_ENABLED: "false"
+            NOTIFICATION_EMAIL_ENABLED: ${NOTIFICATION_EMAIL_ENABLED:-false}
+            NOTIFICATION_EMAIL_FROM: ${NOTIFICATION_EMAIL_FROM:-foodguard@localhost}
+            NOTIFICATION_EMAIL_PUBLIC_API_URL: ${NOTIFICATION_EMAIL_PUBLIC_API_URL:-http://localhost:8080}
+            NOTIFICATION_EMAIL_PUBLIC_WEB_URL: ${NOTIFICATION_EMAIL_PUBLIC_WEB_URL:-http://localhost:8080}
+            MAIL_HOST: ${MAIL_HOST:-localhost}
+            MAIL_PORT: ${MAIL_PORT:-1025}
+            MAIL_USERNAME: ${MAIL_USERNAME:-}
+            MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+            MAIL_SMTP_AUTH: ${MAIL_SMTP_AUTH:-false}
+            MAIL_STARTTLS: ${MAIL_STARTTLS:-false}
             # The demo is served over plain http, so the refresh cookie cannot require HTTPS
             JWT_REFRESH_COOKIE_SECURE: "false"
             # LocalDateTime.now() follows the JVM time zone, and containers default to UTC
@@ -108,7 +117,7 @@ services:
             start_period: 30s
             retries: 20
 
-    # Vue app served by nginx, which also proxies /api to the backend
+    # Vue app served by nginx, which also proxies /api and /email to the backend
     frontend:
         build: ./frontend
         profiles: ["full"]

@@ -46,7 +46,8 @@ public class NotificationEmailController {
     private ResponseEntity<String> appPage(Long notificationId) throws IOException {
         String nonce=UUID.randomUUID().toString();
         String html=new ClassPathResource("email/notification.html").getContentAsString(StandardCharsets.UTF_8)
-                .replace("__NONCE__",nonce).replace("__NOTIFICATION_ID__",notificationId==null?"null":notificationId.toString());
+                .replace("__NONCE__",nonce).replace("__NOTIFICATION_ID__",notificationId==null?"null":notificationId.toString())
+                .replace("__PUBLIC_WEB__",HtmlUtils.htmlEscape(publicWeb));
         return page(html,nonce);
     }
 
