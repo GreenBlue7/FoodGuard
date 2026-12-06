@@ -152,7 +152,8 @@ async function submit() {
         class="max-w-3xl"
       />
     </div>
-    <fieldset class="flex flex-wrap gap-2">
+    <!-- Segmented control in the same pill group style as the header menu -->
+    <fieldset class="flex items-center gap-1 self-start rounded-full bg-white/60 p-1.5">
       <legend class="sr-only">검사 방식</legend>
       <button
         v-for="option in ['text', 'image'] as const"
@@ -160,12 +161,15 @@ async function submit() {
         type="button"
         :aria-pressed="mode === option"
         :class="
-          mode === option ? 'bg-primary text-white' : 'border border-black/15 bg-white text-ink-900'
+          mode === option
+            ? 'bg-primary text-white'
+            : 'text-ink-700 hover:bg-white hover:text-ink-900'
         "
-        class="rounded-full px-5 py-2.5 text-sm"
+        class="flex items-center gap-2 rounded-full px-4 py-2 text-sm transition-colors disabled:cursor-not-allowed"
         :disabled="submitting"
         @click="mode = option"
       >
+        <BaseIcon :name="option === 'text' ? 'shield' : 'upload'" :size="16" />
         {{ option === 'text' ? '문구 입력' : '이미지 업로드' }}
       </button>
     </fieldset>
@@ -224,7 +228,7 @@ async function submit() {
         <div class="space-y-3">
           <button
             type="button"
-            class="w-full rounded-full border border-black/15 px-6 py-3 text-sm text-ink-900 disabled:cursor-not-allowed disabled:opacity-40"
+            class="w-full rounded-full border border-black/10 bg-white px-6 py-3 text-sm text-ink-900 transition-colors duration-200 enabled:hover:border-black/20 disabled:cursor-not-allowed disabled:opacity-40"
             :disabled="disabledReason !== null || submitting || store.batchDrafts.length >= 3"
             @click="addToBatch"
           >
@@ -275,34 +279,44 @@ async function submit() {
       aria-labelledby="batch-title"
     >
       <h2 id="batch-title" class="text-xl text-ink-900">
-        접수할 검사 목록 · {{ store.batchDrafts.length }}건
+        접수할 검사 목록 - {{ store.batchDrafts.length }}건
       </h2>
-      <ol class="divide-y divide-black/10">
+      <p class="text-sm text-ink-700">검사는 항목별로 실행됩니다.</p>
+      <ol class="divide-y divide-black/5">
         <li
           v-for="(item, index) in store.batchDrafts"
           :key="item.id"
           class="flex items-start justify-between gap-4 py-4"
         >
           <div class="min-w-0 space-y-1">
-            <p class="text-sm text-ink-900">{{ index + 1 }}. {{ item.label }}</p>
+            <p class="text-ink-900">{{ index + 1 }}. {{ item.label }}</p>
             <p class="line-clamp-2 break-words text-sm text-ink-700">{{ item.request.adText }}</p>
-            <p class="text-xs text-ink-600">{{ countCodePoints(item.request.adText) }} / 3000자</p>
+            <p class="text-xs text-ink-600 tabular-nums">
+              {{ countCodePoints(item.request.adText) }} / {{ MAX_AD_TEXT_CHARACTERS }}자
+            </p>
           </div>
           <button
             type="button"
-            class="rounded-md border border-red-500 text-sm text-red-500 px-2 py-0.5"
+            class="inline-flex shrink-0 items-center gap-1.5 text-xs px-2 py-1 rounded-full bg-white text-ink-700 shadow-sm ring-1 ring-black/5 transition-colors duration-200 enabled:hover:bg-red-600 enabled:hover:text-white disabled:opacity-35"
             :disabled="submitting"
             :aria-label="`${index + 1}번 검사 목록에서 삭제`"
             @click="store.removeBatchDraft(item.id)"
           >
+            <BaseIcon name="x" :size="12" />
             삭제
           </button>
         </li>
       </ol>
-      <p v-if="batchError" role="alert" class="text-sm text-red-700">{{ batchError }}</p>
+      <p
+        v-if="batchError"
+        role="alert"
+        class="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+      >
+        {{ batchError }}
+      </p>
       <button
         type="button"
-        class="rounded-full bg-primary px-7 py-3 text-sm text-white disabled:opacity-40"
+        class="rounded-full bg-primary px-6 py-3 text-sm text-white transition-colors duration-200 enabled:hover:bg-black disabled:cursor-not-allowed disabled:opacity-40"
         :disabled="submitting"
         @click="submitBatch"
       >

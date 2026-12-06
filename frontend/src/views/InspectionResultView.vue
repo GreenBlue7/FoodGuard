@@ -80,7 +80,7 @@ const headline = computed(() => {
     case 'RUNNING':
       return `Job ID #${props.jobId}`
     case 'DONE':
-      return '검사가 끝났습니다.'
+      return '검사가 완료되었습니다.'
     case 'FAILED':
       return '판정에 실패했습니다.'
     case 'TIMEOUT':

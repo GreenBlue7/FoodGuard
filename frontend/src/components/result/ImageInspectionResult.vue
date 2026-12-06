@@ -177,71 +177,82 @@ onMounted(load)
     <div class="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(20rem,2fr)]">
       <section
         aria-labelledby="image-findings-title"
-        class="card space-y-3 p-6 [scrollbar-gutter:stable] [scrollbar-width:thin] lg:sticky lg:top-6 lg:col-start-2 lg:row-start-1 lg:max-h-[calc(100vh-3rem)] lg:self-start lg:overflow-y-auto"
+        class="card flex flex-col overflow-hidden lg:sticky lg:top-6 lg:col-start-2 lg:row-start-1 lg:max-h-[calc(100vh-3rem)] lg:self-start"
       >
-        <h2 id="image-findings-title" class="text-xl text-ink-900">
-          {{ findings.length ? `판정 ${findings.length}건` : '판정 결과' }}
-        </h2>
-        <p
-          v-if="notJudged"
-          class="flex items-center gap-2 rounded-2xl border border-black/10 bg-black/[0.04] px-4 py-3 text-sm text-ink-700"
-        >
-          <BaseIcon name="minus" :size="16" />
-          판정하지 않음
-        </p>
-        <p
-          v-else-if="!findings.length"
-          class="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700"
-        >
-          <BaseIcon name="check" :size="16" />
-          검토 필요 항목 없음
-        </p>
-        <!-- Each item follows FindingCard on the text result: badge, quoted text, reason,
+        <div class="space-y-3 p-6 [scrollbar-width:thin] lg:overflow-y-auto">
+          <h2 id="image-findings-title" class="text-xl text-ink-900">
+            {{ findings.length ? `판정 ${findings.length}건` : '판정 결과' }}
+          </h2>
+          <p
+            v-if="notJudged"
+            class="flex items-center gap-2 rounded-2xl border border-black/10 bg-black/[0.04] px-4 py-3 text-sm text-ink-700"
+          >
+            <BaseIcon name="minus" :size="16" />
+            판정하지 않음
+          </p>
+          <p
+            v-else-if="!findings.length"
+            class="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700"
+          >
+            <BaseIcon name="check" :size="16" />
+            검토 필요 항목 없음
+          </p>
+          <!-- Each item follows FindingCard on the text result: badge, quoted text, reason,
              suggestion box, and a round button that shows the location -->
-        <ol class="divide-y divide-black/10">
-          <li v-for="finding in findings" :key="finding.number" class="flex flex-col gap-3 py-4">
-            <div class="flex items-start justify-between gap-3">
-              <div class="flex flex-wrap items-center gap-2 pt-1.5">
-                <span
-                  class="flex size-5 items-center justify-center rounded-full text-xs font-semibold text-white"
-                  :class="marks[finding.mark].badge"
-                  >{{ finding.number }}</span
+          <ol class="divide-y divide-black/10">
+            <li v-for="finding in findings" :key="finding.number" class="flex flex-col gap-3 py-4">
+              <div class="flex items-start justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-2 pt-1.5">
+                  <span
+                    class="flex size-5 items-center justify-center rounded-full text-xs font-semibold text-white"
+                    :class="marks[finding.mark].badge"
+                    >{{ finding.number }}</span
+                  >
+                  <BaseBadge :tone="marks[finding.mark].tone">
+                    <BaseIcon :name="marks[finding.mark].icon" :size="12" />
+                    {{ marks[finding.mark].label }}
+                  </BaseBadge>
+                </div>
+                <button
+                  v-if="finding.locations[0]"
+                  type="button"
+                  title="이미지에서 보기"
+                  class="flex size-9 shrink-0 items-center justify-center rounded-full bg-white text-ink-700 shadow-sm ring-1 ring-black/5 transition-colors duration-200 hover:bg-primary hover:text-white"
+                  @click="jumpTo(finding.locations[0])"
                 >
-                <BaseBadge :tone="marks[finding.mark].tone">
-                  <BaseIcon :name="marks[finding.mark].icon" :size="12" />
-                  {{ marks[finding.mark].label }}
-                </BaseBadge>
+                  <BaseIcon name="eye" :size="16" />
+                  <span class="sr-only">{{ finding.number }}번 문구를 이미지에서 보기</span>
+                </button>
               </div>
-              <button
-                v-if="finding.locations[0]"
-                type="button"
-                title="이미지에서 보기"
-                class="flex size-9 shrink-0 items-center justify-center rounded-full bg-white text-ink-700 shadow-sm ring-1 ring-black/5 transition-colors duration-200 hover:bg-primary hover:text-white"
-                @click="jumpTo(finding.locations[0])"
+              <p v-if="finding.text" class="break-words text-ink-900">“{{ finding.text }}”</p>
+              <p class="text-sm leading-relaxed text-ink-700">{{ finding.reason }}</p>
+              <div
+                v-if="finding.revision?.trim()"
+                class="rounded-2xl bg-black/[0.03] px-4 py-3 text-sm"
               >
-                <BaseIcon name="eye" :size="16" />
-                <span class="sr-only">{{ finding.number }}번 문구를 이미지에서 보기</span>
-              </button>
-            </div>
-            <p v-if="finding.text" class="break-words text-ink-900">“{{ finding.text }}”</p>
-            <p class="text-sm leading-relaxed text-ink-700">{{ finding.reason }}</p>
-            <div v-if="finding.revision?.trim()" class="rounded-2xl bg-black/[0.03] px-4 py-3 text-sm">
-              <p class="text-xs text-ink-600">수정 제안</p>
-              <p class="mt-1 break-words text-ink-900">“{{ finding.revision.trim() }}”</p>
-            </div>
-            <div v-if="finding.locations.length > 1" class="flex flex-wrap gap-2">
-              <button
-                v-for="(location, index) in finding.locations"
-                :key="index"
-                type="button"
-                class="rounded-full border border-black/10 bg-white px-3.5 py-1.5 text-xs text-ink-700 transition-colors duration-200 hover:border-black/20"
-                @click="jumpTo(location)"
-              >
-                {{ imageLabel(location.image) }} 위치 {{ index + 1 }}
-              </button>
-            </div>
-          </li>
-        </ol>
+                <p class="text-xs text-ink-600">수정 제안</p>
+                <p class="mt-1 break-words text-ink-900">“{{ finding.revision.trim() }}”</p>
+              </div>
+              <div v-if="finding.locations.length > 1" class="flex flex-wrap items-center gap-2">
+                <span class="text-sm text-ink-600"
+                  >같은 문구가 {{ finding.locations.length }}곳에 있습니다.</span
+                >
+                <button
+                  v-for="(location, index) in finding.locations"
+                  :key="index"
+                  type="button"
+                  :aria-label="`${finding.number}번 문구 위치 ${index + 1}`"
+                  class="rounded-full border border-black/10 bg-white px-3.5 py-1.5 text-xs text-ink-700 transition-colors duration-200 hover:border-black/20"
+                  @click="jumpTo(location)"
+                >
+                  <!-- Prefix the image only when several images were uploaded -->
+                  {{ result.images.length > 1 ? `${imageLabel(location.image)} ` : '' }}위치
+                  {{ index + 1 }}
+                </button>
+              </div>
+            </li>
+          </ol>
+        </div>
       </section>
       <section
         ref="imageResults"
