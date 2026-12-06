@@ -34,7 +34,7 @@ class FakeJudge:
 
     def __call__(self, texts):
         self.asked.append(list(texts))
-        return [(False, "질병 이름") if "감기" in t else (True, "") for t in texts]
+        return [(Status.VIOLATION, "질병 이름") if "감기" in t else (Status.OK, "") for t in texts]
 
 
 def revisions_of(sentences, results):
@@ -236,3 +236,45 @@ def test_원래_문장에도_있던_되풀이는_따지지_않는다():
     sentences, results = judged(ad, {ad: "볼록 볼록 체지방 관리"})
     stats = check_revisions(sentences, results, FakeJudge(), rewrite=lambda asks: pytest.fail("다시 쓰지 않아야 함"))
     assert stats.passed_first == 1
+
+
+def test_제품명만_남긴_수정안은_다시_쓰게_하고_다시_써도_제품명뿐이면_뺀다():
+    sentences, results = judged("관절 건강까지", {"관절 건강까지": "#추출물 분말"})
+    seen = []
+
+    def rewrite(asks):
+        seen.extend(asks)
+        return {asks[0].item_id: "추출물분말"}
+
+    stats = check_revisions(sentences, results, FakeJudge(), rewrite, product_names=["추출물분말"])
+    assert "제품명만" in seen[0].failed_reason
+    assert results["s1"].revision is None and stats.dropped == 1
+
+
+def test_제품명만_남긴_수정안을_다시_써서_원료를_살리면_쓴다():
+    sentences, results = judged("#관절건강", {"#관절건강": "올인원 콘드로이친"})
+    stats = check_revisions(sentences, results, FakeJudge(), lambda asks: {asks[0].item_id: "#보스웰리아 #커큐민"},
+                            product_names=["올인원 콘드로이친"])
+    assert results["s1"].revision == "#보스웰리아 #커큐민" and stats.passed_rewrite == 1
+
+
+class ReviewJudge(FakeJudge):
+    """'수험생' 이 든 수정안은 검토 필요, '감기' 는 위반."""
+
+    def __call__(self, texts):
+        self.asked.append(list(texts))
+        return [(Status.REVIEW, "검토 필요") if "수험생" in t else (Status.VIOLATION, "질병 이름") if "감기" in t
+                else (Status.OK, "") for t in texts]
+
+
+def test_검토_필요만_나온_수정안은_다시_쓰게_하고_다시_쓴_것이_안_되면_처음_것을_쓴다():
+    sentences, results = judged("수험생 집중력 영양제", {"수험생 집중력 영양제": "수험생을 위한 간식"})
+    stats = check_revisions(sentences, results, ReviewJudge(), lambda asks: {asks[0].item_id: "감기 걱정 없는 간식"})
+    assert results["s1"].revision == "수험생을 위한 간식"
+    assert (stats.kept_first, stats.dropped) == (1, 0)
+
+
+def test_검토_필요만_나온_수정안도_다시_쓴_것이_통과하면_다시_쓴_것을_쓴다():
+    sentences, results = judged("수험생 집중력 영양제", {"수험생 집중력 영양제": "수험생을 위한 간식"})
+    stats = check_revisions(sentences, results, ReviewJudge(), lambda asks: {asks[0].item_id: "공부할 때 즐기는 간식"})
+    assert results["s1"].revision == "공부할 때 즐기는 간식" and stats.passed_rewrite == 1
