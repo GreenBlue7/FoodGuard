@@ -37,11 +37,20 @@ footer{display:flex;justify-content:space-between;gap:25px;font-size:10px;color:
 thead{display:table-header-group}header,h2,.summary-line{break-after:avoid-page}.identity{break-inside:avoid-page}.findings tr{break-inside:avoid-page}
 @media screen and (max-width:640px){main{padding:24px 18px;margin-bottom:0;border-left:0;border-right:0}.toolbar{padding:0 15px}.document-line{flex-wrap:wrap;gap:4px}.document-no{font-size:10px}h1{font-size:23px;margin-top:20px}.identity,.identity tbody,.identity tr{display:block}.identity tr{display:grid;grid-template-columns:85px minmax(0,1fr)}.identity th,.identity td{display:block;border-right:0!important}.identity th{font-size:11px}.identity td{font-size:12px}.findings,.findings tbody{display:block}.findings colgroup{display:none}.findings thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}.findings tr{display:block;border:1px solid #c4cdd3;margin:14px 0}.findings td{display:grid;grid-template-columns:68px minmax(0,1fr);gap:9px;border-left:0;border-bottom:1px solid #e1e5e8;padding:10px 11px!important}.findings td:before{content:attr(data-label);font-size:10px;font-weight:400;color:#78838b;white-space:normal}.findings .row-number{text-align:left;border-left:0!important}.findings .quote{font-size:13px}.findings .opinion{display:block}.findings .opinion:before{display:block;margin-bottom:5px}.findings tr.violation{border-top:2px solid #9d5352}.findings tr.review{border-top:2px solid #b49b71}.findings tr td:last-child{border-bottom:0}footer{display:block}footer p+p{margin-top:7px}}
 @page{size:A4;margin:15mm 13mm}
+.embedded{background:transparent}.embedded .toolbar{display:none}.embedded main{margin:0 auto}
 @media print{:root{background:white;font-size:10pt}main{max-width:none;margin:0;padding:0;border:0}.toolbar{display:none}header{padding-bottom:16px;margin-bottom:16px}h1{font-size:21pt;margin-top:18px}.brand{font-size:11pt}.document-no,.subtitle,.demo{font-size:8pt}.identity{font-size:8.5pt}.identity th,.identity td{padding:7px 8px}section{margin:20px 0}h2{font-size:11pt}.summary-line{font-size:10pt}.action-line{font-size:9pt}.caption,.table-note,.notice{font-size:8pt}.findings{font-size:9pt}.findings thead th{font-size:8.5pt;padding:8px}.findings td{padding:11px 8px;line-height:1.85}.findings .quote{font-size:9.5pt}.findings .verdict,.findings .row-number{font-size:8.5pt}.opinion h3,.evidence-block,.revision{font-size:8pt}.revision .caption{font-size:7.5pt}.original,.table-wrap table{font-size:9pt}footer{font-size:7.5pt}.demo,.identity th,.findings th,.warning{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 
 </style></head><body>
 <div class="toolbar"><button id="print" type="button">인쇄 · PDF로 저장</button><p>인쇄 창에서 ‘PDF로 저장’을 선택할 수 있습니다.</p></div>
 <main>__CONTENT__</main>
 <script nonce="__NONCE__">document.getElementById('print').addEventListener('click',()=>window.print());
-document.querySelectorAll('a[href^="#"]') .forEach(link=>link.addEventListener('click',event=>{event.preventDefault();const target=document.getElementById(link.getAttribute('href').slice(1));if(target)target.scrollIntoView({block:'start'});}));</script>
+document.querySelectorAll('a[href^="#"]') .forEach(link=>link.addEventListener('click',event=>{event.preventDefault();const target=document.getElementById(link.getAttribute('href').slice(1));if(target)target.scrollIntoView({block:'start'});}));
+// Opt-in embedding: only the app's report view sends these messages. The app shows its own print button,
+// so the toolbar is hidden and the document height is reported so the frame needs no inner scrollbar.
+let embedded=false;
+window.addEventListener('message',event=>{if(event.source!==window.parent||!event.data)return;
+if(event.data.type==='foodguard-report-embed'&&!embedded){embedded=true;document.documentElement.classList.add('embedded');
+const send=()=>window.parent.postMessage({type:'foodguard-report-height',height:document.documentElement.scrollHeight},'*');
+new ResizeObserver(send).observe(document.body);send();}
+else if(event.data.type==='foodguard-report-print')window.print();});</script>
 </body></html>

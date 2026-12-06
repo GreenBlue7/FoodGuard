@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { inspectionApi } from '@/api/inspection'
 import { ApiError } from '@/api/errors'
@@ -9,6 +9,9 @@ const html = ref<string | null>(null)
 const downloadUrl = ref<string | null>(null)
 const loading = ref(false)
 const error = ref<string | null>(null)
+const frame = ref<HTMLIFrameElement | null>(null)
+// Height reported by the report document. Until it arrives the frame uses a fixed fallback height
+const frameHeight = ref<number | null>(null)
 let generation = 0
 
 function releaseDownload() {
@@ -22,14 +25,15 @@ watch(
     const current = ++generation
     releaseDownload()
     html.value = null
+    frameHeight.value = null
     error.value = null
     loading.value = true
     try {
-      const document = await inspectionApi.getReport(jobId)
+      const reportHtml = await inspectionApi.getReport(jobId)
       if (current !== generation) return
-      html.value = document
+      html.value = reportHtml
       downloadUrl.value = URL.createObjectURL(
-        new Blob([document], { type: 'text/html;charset=utf-8' }),
+        new Blob([reportHtml], { type: 'text/html;charset=utf-8' }),
       )
     } catch (cause) {
       if (current !== generation) return
@@ -46,50 +50,79 @@ watch(
   { immediate: true },
 )
 
+// The report runs in a sandboxed srcdoc frame whose origin is opaque, so messages are sent to '*'
+// and incoming ones are trusted only when they come from this frame's window.
+// Protocol (see backend report/report.html): embed -> report hides its toolbar and sends its height,
+// print -> report opens the print dialog
+function postToReport(type: 'foodguard-report-embed' | 'foodguard-report-print') {
+  frame.value?.contentWindow?.postMessage({ type }, '*')
+}
+
+function onReportMessage(event: MessageEvent) {
+  if (event.source !== frame.value?.contentWindow) return
+  const data: unknown = event.data
+  if (
+    data !== null &&
+    typeof data === 'object' &&
+    'type' in data &&
+    data.type === 'foodguard-report-height' &&
+    'height' in data &&
+    typeof data.height === 'number'
+  ) {
+    frameHeight.value = Math.ceil(data.height)
+  }
+}
+
+onMounted(() => window.addEventListener('message', onReportMessage))
+
 onBeforeUnmount(() => {
   generation++
   releaseDownload()
+  window.removeEventListener('message', onReportMessage)
 })
 </script>
 
 <template>
   <div class="flex flex-col gap-5">
     <div class="flex flex-wrap items-center justify-between gap-4">
-      <h1 class="text-4xl tracking-tight text-ink-900">검수 리포트</h1>
-      <RouterLink
-        :to="{ name: 'inspection-result', params: { jobId: props.jobId } }"
-        class="text-sm text-ink-700 underline underline-offset-4"
-      >
-        검사 결과로 돌아가기
-      </RouterLink>
-    </div>
-    <p v-if="loading" role="status" class="text-sm text-ink-700">리포트를 불러오는 중…</p>
-    <p v-else-if="error" role="alert" class="text-sm text-red-700">{{ error }}</p>
-    <template v-else-if="html && downloadUrl">
-      <div class="flex flex-wrap items-center gap-3 text-sm">
-        <a
-          :href="downloadUrl"
-          :download="`foodguard-inspection-${props.jobId}.html`"
-          class="rounded-full border border-black/10 bg-white px-5 py-2.5 text-ink-900"
+      <h1 class="text-5xl tracking-tight text-ink-900">검수 리포트</h1>
+      <div class="flex flex-wrap items-center gap-2">
+        <RouterLink
+          :to="{ name: 'inspection-result', params: { jobId: props.jobId } }"
+          class="rounded-full border border-black/10 bg-white px-5 py-2.5 text-sm text-ink-900 transition-colors hover:border-black/20"
         >
-          HTML 파일 저장
-        </a>
-        <a
-          :href="downloadUrl"
-          target="_blank"
-          rel="noopener"
-          class="text-ink-700 underline underline-offset-4"
-        >
-          새 창에서 보기
-        </a>
-        <span class="text-xs text-ink-600">문서의 인쇄 버튼에서 PDF로 저장할 수 있습니다.</span>
+          검사 결과로 돌아가기
+        </RouterLink>
+        <template v-if="html && downloadUrl">
+          <a
+            :href="downloadUrl"
+            :download="`foodguard-inspection-${props.jobId}.html`"
+            class="rounded-full border border-black/10 bg-white px-5 py-2.5 text-sm text-ink-900 transition-colors hover:border-black/20"
+          >
+            HTML 파일 저장
+          </a>
+          <button
+            type="button"
+            class="rounded-full bg-primary px-5 py-2.5 text-sm text-white transition-opacity hover:opacity-90"
+            @click="postToReport('foodguard-report-print')"
+          >
+            인쇄 / PDF 저장
+          </button>
+        </template>
       </div>
+    </div>
+    <p v-if="loading" role="status" class="card p-6 text-sm text-ink-700">리포트를 불러오는 중…</p>
+    <p v-else-if="error" role="alert" class="card p-6 text-sm text-red-700">{{ error }}</p>
+    <div v-else-if="html" class="card overflow-hidden p-4">
       <iframe
+        ref="frame"
         :srcdoc="html"
         title="검수 리포트 미리보기"
         sandbox="allow-scripts allow-modals allow-popups allow-popups-to-escape-sandbox"
-        class="h-[1100px] w-full border border-black/10 bg-white"
+        class="block w-full"
+        :style="{ height: frameHeight === null ? '70vh' : `${frameHeight}px` }"
+        @load="postToReport('foodguard-report-embed')"
       />
-    </template>
+    </div>
   </div>
 </template>

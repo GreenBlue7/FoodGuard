@@ -2,6 +2,8 @@
 import { RouterLink } from 'vue-router'
 import PaginationNav from '@/components/inspection-history/PaginationNav.vue'
 import JobStatusBadge from '@/components/result/JobStatusBadge.vue'
+import BaseBadge from '@/components/ui/BaseBadge.vue'
+import BaseIcon from '@/components/ui/BaseIcon.vue'
 import { useInspectionHistory } from '@/composables/useInspectionHistory'
 
 const { items, totalElements, totalPages, currentPage, status, goToPage } = useInspectionHistory()
@@ -74,27 +76,40 @@ function formatCreatedAt(value: string): string {
         <!-- 링크로 만들어 ⌘+클릭으로 새 탭에서 결과를 열 수 있게 함 -->
         <RouterLink
           :to="{ name: 'inspection-result', params: { jobId: item.jobId } }"
-          class="flex flex-wrap items-center gap-4 px-6 py-4 transition-colors hover:bg-white/60"
+          class="flex items-center gap-4 px-6 py-4 transition-colors hover:bg-white/60"
         >
-          <JobStatusBadge :status="item.status" />
-          <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+          <!-- Fixed slot so rows line up whatever the badge label length ("완료" vs "시간 초과") -->
+          <span class="w-20 shrink-0"><JobStatusBadge :status="item.status" /></span>
+          <div class="flex min-w-0 flex-1 flex-col gap-1">
             <p class="truncate text-ink-900">{{ item.adTextPreview }}</p>
             <p class="truncate text-sm text-ink-600">
               {{ item.productName ?? '제품 선택 없이 검사' }}
             </p>
-            <p class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-ink-700">
-              <template v-if="item.countsAvailable">
-                <span :class="{ 'font-medium text-red-700': (item.violationCount ?? 0) > 0 }">
-                  위반 {{ item.violationCount }}건
-                </span>
-                <span :class="{ 'font-medium text-orange-700': (item.reviewCount ?? 0) > 0 }">
-                  검토 필요 {{ item.reviewCount }}건
-                </span>
+            <!-- Verdict counts use the same badges and icons as the result page; only finished
+                 inspections have counts, so pending or failed rows show just the extra notes -->
+            <div class="flex flex-wrap items-center gap-1.5 text-xs text-ink-600">
+              <template v-if="item.status === 'DONE' && item.countsAvailable">
+                <BaseBadge v-if="(item.violationCount ?? 0) > 0" tone="red">
+                  <BaseIcon name="x" :size="12" />
+                  위반 {{ item.violationCount }}
+                </BaseBadge>
+                <BaseBadge v-if="(item.reviewCount ?? 0) > 0" tone="orange">
+                  <BaseIcon name="alert" :size="12" />
+                  검토 필요 {{ item.reviewCount }}
+                </BaseBadge>
+                <BaseBadge
+                  v-if="(item.violationCount ?? 0) === 0 && (item.reviewCount ?? 0) === 0"
+                  tone="emerald"
+                >
+                  <BaseIcon name="check" :size="12" />
+                  검토 필요 항목 없음
+                </BaseBadge>
               </template>
-              <span v-else>판정 건수 집계 불가</span>
-              <span>자료 기준일 {{ item.dataAsOf ?? '정보 없음' }}</span>
-              <span v-if="item.previousJobId">이전 검사 #{{ item.previousJobId }}에서 이어짐</span>
-            </p>
+              <span v-if="item.dataAsOf" class="px-1">자료 기준일 {{ item.dataAsOf }}</span>
+              <span v-if="item.previousJobId" class="px-1"
+                >이전 검사 #{{ item.previousJobId }}에서 이어짐</span
+              >
+            </div>
           </div>
           <span class="shrink-0 font-mono text-sm text-ink-600">
             {{ formatCreatedAt(item.createdAt) }}

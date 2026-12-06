@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { inspectionApi } from '@/api/inspection'
+import BaseIcon from '@/components/ui/BaseIcon.vue'
 import type { InspectionImageInfo } from '@/types/inspection'
 
 const props = defineProps<{ jobId: string; image: InspectionImageInfo; label: string }>()
@@ -54,11 +55,20 @@ onBeforeUnmount(() => {
       :height="image.height"
       class="block h-full w-full [image-orientation:from-image]"
     />
-    <div v-else class="flex h-full items-center justify-center bg-white text-sm text-ink-700">
-      <button v-if="failed" type="button" class="underline" @click="load">
+    <!-- Hatched placeholder, the pattern the app uses for things that are not ready yet -->
+    <div v-else class="flex h-full items-center justify-center bg-hatch text-sm text-ink-700">
+      <button
+        v-if="failed"
+        type="button"
+        class="inline-flex items-center gap-2 rounded-full border border-black/10 bg-white px-5 py-2.5 text-sm text-ink-900 transition-colors duration-200 hover:border-black/20"
+        @click="load"
+      >
+        <BaseIcon name="refresh" :size="14" />
         {{ label }} 다시 불러오기
       </button>
-      <span v-else>{{ label }} 불러오는 중…</span>
+      <span v-else class="rounded-full bg-white px-4 py-2 shadow-sm" role="status"
+        >{{ label }} 불러오는 중…</span
+      >
     </div>
   </div>
 </template>

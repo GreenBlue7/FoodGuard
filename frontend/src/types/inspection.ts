@@ -131,6 +131,9 @@ export interface Finding {
   lawRefs: LawRef[]
   cases: CaseRef[] // 비어 있을 수 있음
   isTestimonial: boolean | null // 후기 형식 문장 여부. null이면 판정엔진이 알려 주지 않음
+  // Rewritten ad text suggested by the judge, already re-judged by it (judge #32).
+  // Empty or null when there is no suggestion (OK, HOLD, or the rewrite did not pass)
+  revision: string | null
 }
 
 export interface Layer2Result {

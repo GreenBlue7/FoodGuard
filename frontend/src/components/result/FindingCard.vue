@@ -72,6 +72,11 @@ function onCardClick(event: MouseEvent) {
 
     <p class="text-sm leading-relaxed text-ink-700">{{ finding.reason }}</p>
 
+    <div v-if="finding.revision?.trim()" class="rounded-2xl bg-black/[0.03] px-4 py-3 text-sm">
+      <p class="text-xs text-ink-600">수정 제안</p>
+      <p class="mt-1 break-words text-ink-900">“{{ finding.revision.trim() }}”</p>
+    </div>
+
     <div v-if="finding.lawRefs.length > 0 || finding.cases.length > 0" class="flex flex-wrap gap-2">
       <button
         v-if="finding.lawRefs.length > 0"
