@@ -41,6 +41,15 @@ _HEAVY_DISEASE = re.compile(
     r"(?:^|[^가-힣])암(?:[^가-힣기]|$)|[위간폐장방선]암|사망|죽음|죽는|완치|불치|치명|돌연사|뇌졸중|뇌경색|심근경색|중풍|실명|치매"
 )
 _FEAR_REASON = re.compile(r"공포|불안|겁")
+# 일반식품이 쓰면 건강기능식품으로 오인될 수 있는 기능성 표현 (식약처 적발 사례: "피로회복", "면역력 강화", "기력회복")
+_GF_FUNCTION_CLAIM = re.compile(
+    r"기력\s*(?:보충|회복|증진|강화|충전|이?\s*(?:약해|없|떨어))|원기\s*(?:회복|보충)|"
+    r"체력\s*(?:보충|증진|강화|회복|이?\s*떨어)|피로\s*(?:회복|해소|개선|감소)|피로\s*(?:하[고며는]|한|를\s*느끼|가\s*쌓)|"
+    r"면역\s*력?\s*(?:강화|증진|향상|높|이?\s*떨어|이?\s*약)|활력\s*(?:충전|증진|회복|이?\s*(?:넘|생기|떨어))"
+)
+# 배수 비교와, 페이지에 적힌 비교 대상 ("3배 더 진한 (자사상품 ○○ 대비)")
+_TIMES = re.compile(r"(\d+(?:\.\d+)?)\s*배")
+_COMPARE_REASON = re.compile(r"비교|근거|과장")
 
 # 섭취 대상. 광고 문장과 등록 주의사항에서 같은 이름으로 찾는다 ("영유아"는 영아·유아 둘 다)
 _TARGETS = {
@@ -341,5 +350,39 @@ def apply_page_rules(sentences: list[Sentence], results: dict[str, JudgeResult],
                    "질병정보 안내 문구가 있는 건강정보 부분의 문장이지만, 불안을 주는 표현이 있어 확인이 필요합니다. "
                    f"(AI 판단: {_first_concern(r.reason)})")
             changed.append(s.id)
+
+    # 11. 일반식품의 건강기능식품 기능성 표현 (시행령 별표 1 제3호). 정상으로 남지 않게 최소 검토 필요로 둔다
+    if product.type is ProductType.GENERAL_FOOD:
+        for s in sentences:
+            m = _GF_FUNCTION_CLAIM.search(s.text)
+            if not m or results[s.id].status is not Status.OK or s.text.lstrip().startswith(("*", "※")):
+                continue
+            _set(results, s, Status.REVIEW,
+                 f"일반식품에 건강기능식품 기능성으로 쓰이는 표현('{m.group(0).strip()}')이 있어 건강기능식품으로 오인될 수 있습니다. "
+                 "확인해 주세요.")
+            changed.append(s.id)
+
+    # 12. 비교 대상을 밝힌 배수 비교. "3배 더 진한"에 페이지가 "(자사상품 ○○ 대비)"를 적었으면 근거 없는 비교가 아니라
+    # 수치의 시험 근거를 볼 문제라 검토 필요
+    page_lines = ad_text.splitlines()
+    for s in sentences:
+        r = results[s.id]
+        m = _TIMES.search(s.text)
+        if r.status is not Status.VIOLATION or not m or not _COMPARE_REASON.search(r.reason) or _has_disease_word(s.text):
+            continue
+        times = rf"{re.escape(m.group(1))}\s*배"
+        basis = None
+        for line in [s.text, *page_lines]:
+            if re.search(times, line):
+                found = re.search(r"[(（]([^)）]*(?:대비|비교|기준)[^)）]*)[)）]", line)
+                if found:
+                    basis = found.group(1).strip()
+                    break
+        if not basis:
+            continue
+        _lower(results, s,
+               f"비교 대상({basis})을 밝힌 비교 표현입니다. '{m.group(0)}'라는 수치의 시험·분석 근거가 있는지 확인해 주세요. "
+               f"(AI 판단: {_first_concern(r.reason)})")
+        changed.append(s.id)
 
     return changed

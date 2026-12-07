@@ -130,6 +130,9 @@ def _ira(word: str) -> str:
 _CLEAR_DOWNGRADES = {Downgrade.NO_BODY_EFFECT, Downgrade.PARAPHRASE, Downgrade.QUALITY_SERVICE}
 # 일반식품 광고에 건강기능식품 인증·제조기준을 내세우면 건강기능식품으로 오인될 수 있어 사람이 본다
 _HEALTH_FOOD_WORD = re.compile(r"건강\s*기능\s*식품|GMP", re.IGNORECASE)
+# 건강기능식품 기능성으로 쓰이는 말. 일반식품이 이 말을 쓰면 몸 효과를 직접 말하지 않아도 오인될 수 있다
+# (식약처 적발 사례: 일반식품의 "피로회복", "면역력 강화"는 건강기능식품 오인·혼동)
+GF_FUNCTION_WORD = re.compile(r"기력|체력|원기|피로|피곤|면역|활력|기운")
 # 공식 기준에 이름이 나온 표현은 다시 확인의 답과 상관없이 정상으로 두지 않는다
 _NEVER_CLEAR = re.compile(r"슈퍼\s*푸드|한방(?!울)|특수\s*제법|주문\s*쇄도|단체\s*추천")
 
@@ -165,7 +168,8 @@ def _apply_confirm(
         # 질병 단어가 있으면 질병정보 안내 문구가 있는 페이지의 건강정보일 때만 정상으로 둔다
         disease = _has_disease_tag(old.text) and any(item.decision is not Downgrade.HEALTH_INFO for item in items)
         if _NEVER_CLEAR.search(old.text) or disease or (
-            product.type is ProductType.GENERAL_FOOD and _HEALTH_FOOD_WORD.search(old.text)
+            product.type is ProductType.GENERAL_FOOD
+            and (_HEALTH_FOOD_WORD.search(old.text) or GF_FUNCTION_WORD.search(old.text))
         ):
             all_clear = False
         if all_clear:
@@ -200,7 +204,7 @@ _RISK = re.compile(
     r"[가-힣]{1,4}산\s*(?:원료|원재료)|원산지|만\s*(?:고집|사용|담|넣)|"
     r"\d[\d,.]*\s*만\s*(?:명|개|병|포|박스|세트|통)|누적|판매\s*(?:량|\d)|\d\s*위\b|인기|베스트|선택한|"
     r"배우|연예인|셀럽|스타(?!일)|인플루언서|선수|"
-    r"항산화|따뜻|노화|피로|질환|질병|발병|환자|장기",
+    r"항산화|따뜻|노화|피로|피곤|기력|체력|원기|활력|기운|면역|질환|질병|발병|환자|장기",
     re.IGNORECASE,
 )
 _RECHECK_LABEL = {
