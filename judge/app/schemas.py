@@ -1,8 +1,9 @@
 """어떤 모드로 판정할지 + 응답 형식을 4가지(VIOLATION/REVIEW/OK/HOLD)로 나눔. -> 그냥 형식 설정파일"""
 
+import re
 from enum import Enum
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic.alias_generators import to_camel
 
 # API 명세
@@ -43,6 +44,31 @@ class Product(ApiModel):
     intake: str = ""  # 섭취 방법 (NTK_MTHD)
     other_ingredients: list[str] = []  # 기능성 원료 외 원재료 (INDIV·ETC·CAP_RAWMTRL_NM)
     standards: str = ""  # 기준규격, 성분별 표시량 (STDR_STND)
+
+    @field_validator("approved_functions")
+    @classmethod
+    def _clean_functions(cls, functions: list[str]) -> list[str]:
+        return clean_functions(functions)
+
+
+_LANGUAGE_MARK = re.compile(r"\s*\((?:국문|영문)\)\s*")
+
+
+def clean_functions(functions: list[str]) -> list[str]:
+    """백엔드가 원문을 나누다 생긴 조각을 정리한다.
+    개별인정 원료는 원문이 "(국문) (1) … (3) 모발상태(윤기·탄력) 개선… (영문) (1) May help…"처럼 한 줄이라,
+    영문 문장이 기능성으로 들어가고 가운뎃점에서 괄호 안이 잘린다 ("모발상태(윤기" / "탄력) 개선…")."""
+    cleaned: list[str] = []
+    for function in functions:
+        text = _LANGUAGE_MARK.sub(" ", function).strip()
+        if not re.search(r"[가-힣]", text):
+            continue  # 영문 번역
+        if cleaned and cleaned[-1].count("(") > cleaned[-1].count(")") and text.count(")") > text.count("("):
+            cleaned[-1] = f"{cleaned[-1]}·{text}"  # 가운뎃점에서 잘린 괄호를 다시 붙인다
+            continue
+        if text not in cleaned:
+            cleaned.append(text)
+    return cleaned
 
 # /judge 요청
 class JudgeRequest(ApiModel):

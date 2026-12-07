@@ -133,9 +133,14 @@ def _rule_check(text: str, product: Product) -> str | None:
 
 
 def check_facts(
-    sentences: list[Sentence], results: dict[str, JudgeResult], product: Product, ad_text: str, model: str | None = None
+    sentences: list[Sentence], results: dict[str, JudgeResult], product: Product, ad_text: str, model: str | None = None,
+    raised: set[str] = frozenset(),
 ) -> list[str]:
-    """코드 계산으로 어긋나는 주장은 위반으로, AI 가 어긋난다고 본 애매한 주장은 검토 필요로 올린다. 바꾼 문장 번호를 돌려준다."""
+    """코드 계산으로 어긋나는 주장은 위반으로, AI 가 어긋난다고 본 애매한 주장은 검토 필요로 올린다. 바꾼 문장 번호를 돌려준다.
+
+    raised: 정상 다시 보기가 "근거 자료로 확인해야 하는 사실 주장"으로 올린 문장. 등록 정보와 맞으면 정상으로 되돌리고,
+    맞춰 볼 근거가 없으면 무엇을 확인해야 하는지 이유를 다시 쓴다.
+    """
     if not (product.ingredients or product.other_ingredients or product.standards):
         return []  # 등록 정보가 없으면 대조할 근거가 없다
     changed = []
@@ -152,9 +157,12 @@ def check_facts(
                 }
             )
             changed.append(sentence.id)
+    raised = {i for i in raised if results[i].status is Status.REVIEW}
+    # 정상 다시 보기가 올린 문장은 숫자가 많아도(예: "원료 100% (3270mg)") 주장으로 이미 본 것이라 표 조각으로 거르지 않는다
     claims = [
         s for s in sentences
-        if _CLAIM.search(s.text) and not _is_table_fragment(s.text) and results[s.id].status is Status.OK
+        if s.id in raised
+        or (_CLAIM.search(s.text) and not _is_table_fragment(s.text) and results[s.id].status is Status.OK)
     ]
     if not claims:
         return changed
@@ -167,14 +175,27 @@ def check_facts(
     output = generate_json(prompt, FactOutput, model=model)
     sources = _squash(_registry_block(product) + ad_text)
     by_id = {s.id: s for s in claims}
+    answered: set[str] = set()
     for item in output.items:
         sentence = by_id.get(item.sentence_id)
-        if sentence is None or item.verdict is not FactVerdict.CONTRADICT:
+        if sentence is None or sentence.id in answered:
             continue
+        answered.add(sentence.id)
         evidence = _squash(item.evidence)
-        if len(evidence) < 2 or evidence not in sources:
-            continue  # 근거로 든 글이 등록 정보나 페이지에 없으면 지어낸 것일 수 있다
+        grounded = len(evidence) >= 2 and evidence in sources  # 근거로 든 글이 등록 정보나 페이지에 없으면 지어낸 것일 수 있다
         old = results[sentence.id]
+        if sentence.id in raised and item.verdict is not FactVerdict.CONTRADICT:
+            if item.verdict is FactVerdict.CONSISTENT and grounded:
+                update = {"status": Status.OK, "revision": None,
+                          "reason": f"등록 정보·표시사항과 맞습니다. {item.reason} (근거: {item.evidence})"}
+            else:
+                update = {"reason": "등록 정보와 페이지 표시사항으로는 확인할 수 없는 사실 주장입니다. "
+                                    f"근거 자료가 있는지 확인해 주세요. {item.reason}"}
+            results[sentence.id] = old.model_copy(update=update)
+            changed.append(sentence.id)
+            continue
+        if item.verdict is not FactVerdict.CONTRADICT or not grounded:
+            continue
         span_start = sentence.text.find(item.claim) if item.claim else -1
         # AI 가 찾은 어긋남은 해석이 갈릴 수 있어 위반으로 단정하지 않는다
         update = {
