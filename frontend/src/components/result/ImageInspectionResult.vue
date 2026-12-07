@@ -144,6 +144,12 @@ function highlightStyle(image: InspectionImageInfo, box: ImageLocation['box']) {
   }
 }
 
+// Number badges sit just outside the box's left edge, level with its top, so they do not cover the text.
+// When the box starts at the left edge of the image there is no room (the frame clips it), so they go to the right
+function badgeOnRight(image: InspectionImageInfo, box: ImageLocation['box']) {
+  return box[0] < image.width * 0.04
+}
+
 onMounted(load)
 </script>
 
@@ -290,8 +296,11 @@ onMounted(load)
                     :style="highlightStyle(image, location.box)"
                   >
                     <span
-                      class="absolute top-0 left-0 flex size-5 items-center justify-center rounded-full text-xs font-semibold text-white ring-1 ring-white"
-                      :class="marks[finding.mark].badge"
+                      class="absolute top-0 flex size-5 items-center justify-center rounded-full text-xs font-semibold text-white ring-1 ring-white"
+                      :class="[
+                        marks[finding.mark].badge,
+                        badgeOnRight(image, location.box) ? 'left-full ml-1' : 'right-full mr-1',
+                      ]"
                       >{{ finding.number }}</span
                     >
                   </span>
