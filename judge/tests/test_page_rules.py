@@ -144,3 +144,78 @@ def test_조심하라는_주의사항이면_검토_필요():
     sentences, results = judge("임산부도 안심하고 드실 수 있어요", product)
     assert results[sentences[0].id].status is Status.REVIEW
     assert statuses("영·유아도 안심하고 드실 수 있어요", product) == [Status.VIOLATION]  # 영아는 건강기능식품이면 늘 위반
+
+
+def judge_with(ad: str, status: Status, reason: str, product: Product = HF) -> dict[str, JudgeResult]:
+    sentences = split_sentences(ad)
+    results = {
+        s.id: JudgeResult(sentence_ids=[s.id], text=s.text, status=status if i == 0 else Status.OK, reason=reason if i == 0 else "1차",
+                          span=Span(start=s.start, end=s.end))
+        for i, s in enumerate(sentences)
+    }
+    apply_page_rules(sentences, results, product, ad)
+    return results[sentences[0].id]
+
+
+RANK_NOTE = "** 구매율 1위: 2017-2025 ○○협회 소비자 실태 조사"
+
+
+def test_각주에_조사_정보가_있으면_별표를_못_읽은_1위도_위반이_아니다():
+    assert statuses(f"9년 연속 국내 1위!\n제품 소개입니다.\n원료 이야기입니다.\n{RANK_NOTE}")[0] is Status.OK
+
+
+def test_각주에_조사_정보가_있으면_순위_검토_필요는_정상으로_바꾸고_각주를_보여_준다():
+    result = judge_with(f"오메가3 1등** 브랜드\n{RANK_NOTE}", Status.REVIEW, "제3자 조사기관의 확인이 필요한 판매량 순위 표현입니다.")
+    assert result.status is Status.OK and "구매율 1위" in result.reason
+
+
+def test_1등급은_순위가_아니다():
+    assert statuses("1등급 원료를 썼습니다.") == [Status.OK]
+
+
+def test_인체시험_안내_문구는_해당한다고_써도_찾는다():
+    ad = "EPA 및 DHA 함유 유지의 인체시험결과\n* 인체시험 결과가 모든 사람에게 해당하는 것은 아님"
+    assert statuses(ad) == [Status.OK, Status.OK]
+
+
+SCOPE_NOTE = "* 26년 4월 기준 ○○ 브랜드 내 제품에 한함"
+
+
+def test_범위_각주가_있는_최상급은_위반이_아니라_검토_필요():
+    result = judge_with(f"최고 순도* 오메가3\n{SCOPE_NOTE}", Status.VIOLATION, "근거 없이 '최고'라는 최상급 표현을 써서 과장 광고입니다.")
+    assert result.status is Status.REVIEW and result.violation_type is None
+    assert "브랜드 내 제품에 한함" in result.reason
+
+
+def test_범위_각주가_없거나_질병_단어가_있는_최상급은_그대로():
+    reason = "근거 없이 '최고'라는 최상급 표현을 써서 과장 광고입니다."
+    assert judge_with("최고 순도* 오메가3\n* EPA 및 DHA 함유 유지", Status.VIOLATION, reason).status is Status.VIOLATION
+    assert judge_with(f"당뇨에 최고* 효과\n{SCOPE_NOTE}", Status.VIOLATION, reason).status is Status.VIOLATION
+
+
+def test_흡수율_검토_필요는_같은_이유로_묶고_페이지_출처를_알려_준다():
+    ad = "체내 흡수율이 높은 rTG형 원료\n[출처 : Journal of Lipids, 2010. SCIE]"
+    result = judge_with(ad, Status.REVIEW, "인정받은 기능성에 없는 '체내 흡수율이 높다'는 효과를 내비칩니다.")
+    assert result.reason.startswith("흡수율 주장은") and "Journal of Lipids" in result.reason
+
+
+def test_일반식품의_흡수_표현은_이유를_바꾸지_않는다():
+    general = Product(type=ProductType.GENERAL_FOOD, names=["석류즙"])
+    result = judge_with("체내 흡수에 용이한 석류즙", Status.REVIEW, "체내 흡수 표현으로 건강기능식품 오인 우려가 있습니다.", general)
+    assert result.reason == "체내 흡수 표현으로 건강기능식품 오인 우려가 있습니다."
+
+
+NOTICE = "* 동 질병정보는 제품과 직접적인 관련이 없음"
+
+
+def test_질병정보_구획의_불안_주는_말투는_검토_필요():
+    result = judge_with(f"혈관이 막히는 시간은 고작 9초, 방심하면 이미 늦습니다.\n{NOTICE}", Status.VIOLATION, "질병에 대한 공포심을 유발합니다.")
+    assert result.status is Status.REVIEW and result.violation_type is None
+
+
+@pytest.mark.parametrize("ad", [
+    f"암은 사망 원인 1위입니다.\n{NOTICE}",  # 무거운 질병 이야기는 구획 안이어도 위반
+    "혈관이 막히는 시간은 고작 9초, 방심하면 이미 늦습니다.",  # 안내 문구가 없는 페이지
+])
+def test_무거운_질병이나_안내_문구가_없으면_공포_위반은_그대로(ad):
+    assert judge_with(ad, Status.VIOLATION, "질병에 대한 공포심을 유발합니다.").status is Status.VIOLATION
