@@ -214,6 +214,17 @@ def test_일반식품의_건강기능식품_인증_자랑은_정상으로_두지
     assert result.status is Status.REVIEW
 
 
+def test_일반식품의_기력_피로_표현은_몸_효과가_없다고_해도_정상으로_풀지_않는다():
+    result = _confirm(_violation("엄마 기력이 약해지셔서 걱정이었는데 광고 보고 구매했어요"), GENERAL_PRODUCT,
+                      Downgrade.NO_BODY_EFFECT, Downgrade.NO_BODY_EFFECT)
+    assert result.status is Status.REVIEW
+
+
+def test_기력_면역_같은_말은_정상_다시_보기_대상이다():
+    assert pipeline._RISK.search("기력보충 필요한 중년 여성")
+    assert pipeline._RISK.search("면역력이 걱정되는 분")
+
+
 def test_질병정보_안내_문구가_있으면_건강정보는_정상():
     decisions = (Downgrade.HEALTH_INFO, Downgrade.HEALTH_INFO)
     assert _confirm(_violation("우울증 및 불안증"), HF_PRODUCT, *decisions, notice=True).status is Status.OK

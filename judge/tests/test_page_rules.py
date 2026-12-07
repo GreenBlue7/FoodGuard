@@ -219,3 +219,31 @@ def test_질병정보_구획의_불안_주는_말투는_검토_필요():
 ])
 def test_무거운_질병이나_안내_문구가_없으면_공포_위반은_그대로(ad):
     assert judge_with(ad, Status.VIOLATION, "질병에 대한 공포심을 유발합니다.").status is Status.VIOLATION
+
+
+GENERAL = Product(type=ProductType.GENERAL_FOOD, names=["흑염소진액"])
+
+
+@pytest.mark.parametrize("sentence", ["기력보충 필요한 중년 여성", "더워지면 기력이 없으셔서 챙겨 드세요", "피로회복에 좋은 차", "면역력 강화"])
+def test_일반식품의_건강기능식품_기능성_표현은_정상으로_두지_않는다(sentence):
+    assert statuses(sentence, GENERAL) == [Status.REVIEW]
+
+
+@pytest.mark.parametrize("sentence, product", [
+    ("기력보충 필요한 중년 여성", HF),  # 건강기능식품은 인정 기능성 판단에 맡긴다
+    ("피로하지 않게 천천히 드세요", GENERAL),  # 기능성 주장이 아니다
+    ("면역 세포 이야기", GENERAL),
+])
+def test_건강기능식품이거나_기능성_주장이_아니면_그대로(sentence, product):
+    assert statuses(sentence, product) == [Status.OK]
+
+
+def test_비교_대상을_밝힌_배수_비교는_검토_필요():
+    ad = "3배 더 진한!\n단 한번으로 3배 더 진한 (자사상품 ○○ 진액 대비) 흑염소 진액"
+    result = judge_with(ad, Status.VIOLATION, "객관적 근거 없이 비교 표현을 사용했습니다.", GENERAL)
+    assert result.status is Status.REVIEW and "자사상품 ○○ 진액 대비" in result.reason
+
+
+def test_비교_대상이_없는_배수_비교는_그대로_위반():
+    result = judge_with("3배 더 진한!\n흑염소 진액", Status.VIOLATION, "객관적 근거 없이 비교 표현을 사용했습니다.", GENERAL)
+    assert result.status is Status.VIOLATION
