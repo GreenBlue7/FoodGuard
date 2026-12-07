@@ -1,51 +1,117 @@
 <!doctype html>
 <html lang="ko">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>FoodGuard 알림</title>
-<style nonce="__NONCE__">
-:root{color-scheme:light dark;font:16px/1.6 system-ui,sans-serif}body{max-width:760px;margin:40px auto;padding:0 20px}h1{font-size:1.7rem}h2{font-size:1.2rem}section{margin:24px 0}label{display:block;margin:12px 0}input:not([type=checkbox]),textarea{box-sizing:border-box;width:100%;padding:10px;font:inherit}textarea{min-height:150px}button{padding:10px 16px;font:inherit;margin:5px 8px 5px 0;cursor:pointer}button:disabled{cursor:default}pre{white-space:pre-wrap;overflow-wrap:anywhere}#message{white-space:pre-wrap}small{display:block}article{padding:12px 0;border-top:1px solid GrayText}[hidden]{display:none!important}
-</style></head>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>FoodGuard 알림</title>
+  <style nonce="__NONCE__">__PAGE_STYLES__</style>
+</head>
 <body>
-<p><a id="home" href="__PUBLIC_WEB__">FoodGuard 홈</a></p><h1 id="heading">이메일 알림</h1>
-<p id="message" role="status" aria-live="polite">로그인 상태를 확인하고 있습니다.</p>
-<form id="login" hidden><label>이메일<input id="email" type="email" autocomplete="username" required></label>
-<label>비밀번호<input id="password" type="password" autocomplete="current-password" required></label><button>로그인</button></form>
-<section id="settings" hidden><h2>이메일 수신 설정</h2><p id="settings-summary"></p>
-<button id="verify-request">주소 확인 메일 받기</button><button id="reload">확인 상태 새로고침</button>
-<button id="opt-in">이메일 알림 켜기</button><button id="opt-out">이메일 알림 끄기</button>
-<small>주소 확인과 수신 동의 후 새로 발견한 제품 기능성 변경만 안내합니다. 과거 알림을 다시 보내지는 않습니다.</small></section>
-<section id="context" hidden><h2 id="product"></h2><p id="context-note"></p>
-<details><summary>기능성 정보 확인</summary><h3>알림 당시 원문</h3><pre id="notified-source"></pre><h3>현재 원문</h3><pre id="current-source"></pre></details>
-<label>현재 광고 문구<textarea id="ad"></textarea></label>
-<label><input id="confirmed" type="checkbox"> 위 문구가 현재 사용 중인 광고임을 확인했습니다.</label>
-<button id="recheck" disabled>현재 광고 재검수</button><small>이 버튼을 눌러야 AI 검수가 실행됩니다. 메일을 열기만 하면 검사는 실행되지 않습니다.</small>
-</section>
-<p id="result" hidden><a id="result-link">재검수 진행 상태 보기</a></p>
-<button id="logout" hidden>로그아웃</button>
+  <header class="site-header">
+    <a id="home" class="brand" href="__PUBLIC_WEB__" aria-label="FoodGuard 홈">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/>
+          <path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>
+        </svg>
+      </span>
+      <span class="wordmark">Food<i>Guard</i></span>
+      <span class="brand-description" aria-hidden="true">식품 광고 사전 점검</span>
+    </a>
+    <a class="button" href="__PUBLIC_WEB__">광고 검사로 돌아가기</a>
+  </header>
+  <main>
+    <h1 id="heading">이메일 알림 설정</h1>
+    <p id="intro" class="lead">이전에 검사한 제품의 식약처 기능성 문구가 바뀌면 이메일로 알려드려요. 메일에서 현재 광고 문구를 확인하고, 필요하면 다시 검사할 수 있어요.</p>
+    <p id="message" role="status" aria-live="polite">로그인 상태를 확인하고 있습니다.</p>
+
+    <form id="login" class="card" hidden>
+      <h2>로그인</h2>
+      <label class="field">이메일<input id="email" type="email" autocomplete="username" required></label>
+      <label class="field">비밀번호<input id="password" type="password" autocomplete="current-password" required></label>
+      <button class="button button-primary" type="submit">로그인</button>
+    </form>
+
+    <section id="settings" class="card" aria-labelledby="settings-title" hidden>
+      <h2 id="settings-title">이메일 수신 설정</h2>
+      <div class="settings-row">
+        <div>
+          <h3>이메일 주소 확인</h3>
+          <p id="settings-email" class="muted"></p>
+        </div>
+        <span id="address-status" class="status"></span>
+        <div id="address-actions" class="actions">
+          <button id="verify-request" class="button button-primary" type="button">주소 확인 메일 받기</button>
+          <button id="reload" class="button" type="button">확인 상태 새로고침</button>
+        </div>
+      </div>
+      <div class="settings-row">
+        <div>
+          <h3>제품 변경 알림</h3>
+          <p class="muted">수신을 켠 뒤 발견된 변경부터 안내합니다.</p>
+          <p id="opt-in-help" class="muted">이메일 주소를 먼저 확인해 주세요.</p>
+        </div>
+        <span id="delivery-status" class="status"></span>
+        <div class="actions">
+          <button id="opt-in" class="button button-primary" type="button" aria-describedby="opt-in-help">이메일 알림 켜기</button>
+          <button id="opt-out" class="button" type="button" hidden>이메일 알림 끄기</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="context" class="card" aria-labelledby="product" hidden>
+      <h2 id="product"></h2>
+      <p id="context-note" class="muted"></p>
+      <details>
+        <summary>기능성 정보 확인</summary>
+        <h3>알림 당시 원문</h3><pre id="notified-source"></pre>
+        <h3>현재 원문</h3><pre id="current-source"></pre>
+      </details>
+      <label class="field">현재 광고 문구<textarea id="ad"></textarea></label>
+      <label class="field"><input id="confirmed" type="checkbox"> 위 문구가 현재 사용 중인 광고임을 확인했습니다.</label>
+      <button id="recheck" class="button button-primary" type="button" disabled>현재 광고 재검수</button>
+      <small>재검수 버튼을 누르면 AI 검사를 시작합니다.</small>
+    </section>
+    <p id="result" hidden><a id="result-link" class="button button-primary">재검수 진행 상태 보기</a></p>
+  </main>
 <script nonce="__NONCE__">
 (()=>{
 const notificationId=__NOTIFICATION_ID__;
 let token=null,context=null,busy=false;
 const el=id=>document.getElementById(id);
-el('heading').textContent=notificationId===null?'이메일 알림 설정':'제품 정보 변경 확인';
+if(notificationId!==null){
+ el('heading').textContent='제품 정보 변경 확인';
+ el('intro').textContent='변경된 기능성 정보와 현재 게재 중인 광고를 확인하세요.';
+}
+document.title=el('heading').textContent+' · FoodGuard';
 const say=text=>{el('message').textContent=text;};
 async function api(path,method='GET',body){
  const headers={'Accept':'application/json'};if(token)headers.Authorization='Bearer '+token;if(body!==undefined)headers['Content-Type']='application/json';
  const response=await fetch(path,{method,headers,body:body===undefined?undefined:JSON.stringify(body)});
  const type=response.headers.get('content-type')||'';const data=type.includes('json')?await response.json():null;
- if(!response.ok){if(response.status===401){token=null;el('login').hidden=false;el('settings').hidden=true;el('context').hidden=true;el('result').hidden=true;el('logout').hidden=true;}
+ if(!response.ok){if(response.status===401){token=null;el('login').hidden=false;el('settings').hidden=true;el('context').hidden=true;el('result').hidden=true;}
  throw Error(data?.detail||data?.message||('요청을 완료하지 못했습니다 ('+response.status+')'));}return data;
 }
 async function settings(){const value=await api('/api/notification-email');
- el('settings-summary').textContent=value.email+' · 주소 '+(value.verified?'확인 완료':'미확인')+' · 알림 '+(value.enabled?'켜짐':'꺼짐');
- el('verify-request').disabled=value.verified;el('opt-in').disabled=!value.verified||value.enabled;el('opt-out').disabled=!value.enabled;el('settings').hidden=false;}
+ el('settings-email').textContent=value.email;
+ el('address-status').textContent=value.verified?'확인 완료':'미확인';
+ el('address-status').dataset.active=String(value.verified);
+ el('delivery-status').textContent=value.enabled?'켜짐':'꺼짐';
+ el('delivery-status').dataset.active=String(value.enabled);
+ el('address-actions').hidden=value.verified;el('verify-request').disabled=value.verified;
+ el('opt-in-help').hidden=value.verified;
+ if(value.verified)el('opt-in').removeAttribute('aria-describedby');
+ else el('opt-in').setAttribute('aria-describedby','opt-in-help');
+ el('opt-in').disabled=!value.verified;el('opt-in').hidden=value.enabled;
+ el('opt-out').disabled=!value.enabled;el('opt-out').hidden=!value.enabled;
+ el('settings').hidden=false;}
 async function loadContext(){context=await api('/api/notifications/'+notificationId+'/ad-context');
  el('product').textContent=context.productName||'제품 정보 확인';el('context-note').textContent=context.message;
  el('notified-source').textContent=context.notifiedSource||'정보 없음';el('current-source').textContent=context.currentSource||'정보 없음';
  el('ad').value=context.savedAdText||'';el('context').hidden=false;updateButton();}
 function updateButton(){el('recheck').disabled=busy||!context?.canRecheck||!el('confirmed').checked||!el('ad').value.trim();}
 async function openAccount(accessToken){
- token=accessToken;el('login').hidden=true;el('logout').hidden=false;
+ token=accessToken;el('login').hidden=true;
  await settings();if(notificationId!==null)await loadContext();say('');
 }
 el('login').addEventListener('submit',async event=>{event.preventDefault();const button=el('login').querySelector('button');button.disabled=true;
@@ -60,7 +126,6 @@ el('recheck').addEventListener('click',async()=>{busy=true;updateButton();el('re
  el('result-link').href=new URL('/inspections/'+encodeURIComponent(job.jobId),el('home').href).href;
  el('result').hidden=false;say('재검수가 접수됐습니다.');}
  catch(error){say(error.message);}finally{busy=false;updateButton();}});
-el('logout').addEventListener('click',async()=>{try{await api('/api/auth/logout','POST');}catch{}token=null;context=null;el('login').hidden=false;for(const id of ['settings','context','result','logout'])el(id).hidden=true;say('로그아웃했습니다.');});
 api('/api/auth/refresh','POST').then(
  value=>openAccount(value.accessToken).catch(error=>say(error.message)),
  ()=>{el('login').hidden=false;say('본인 계정으로 로그인해 주세요.');}
