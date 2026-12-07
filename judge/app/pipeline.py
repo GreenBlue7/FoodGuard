@@ -49,7 +49,7 @@ from app.schemas import (
 from app.input_check import apply_input_check, build_prompt
 from app.splitter import split_sentences
 from app.tagger import Tag, TagType, tag_sentence
-from app.page_rules import apply_page_rules
+from app.page_rules import apply_page_rules, has_disease_notice
 from app.parallel import ordered_map
 from app.revision_check import RewriteAsk, check_revisions
 from app.verifier import VerifyContext, is_approved_wording, verify
@@ -90,7 +90,9 @@ _DOWNGRADE_LABEL = {
 }
 
 
-def _confirm_prompts(sentences: list[Sentence], results: dict[str, JudgeResult], product: Product) -> tuple[set[str], list[str]]:
+def _confirm_prompts(
+    sentences: list[Sentence], results: dict[str, JudgeResult], product: Product, disease_notice: bool = False
+) -> tuple[set[str], list[str]]:
     """위반 판정을 엄격한 기준으로 다시 확인할 질문을 만든다. (확인할 문장 번호, 프롬프트 목록)"""
     flagged = [i for i, s in enumerate(sentences) if results[s.id].status is Status.VIOLATION]
     if not flagged:
@@ -103,13 +105,14 @@ def _confirm_prompts(sentences: list[Sentence], results: dict[str, JudgeResult],
         blocks.append(
             f"[{sentence.id}] {sentence.text}\n  앞: {before}\n  뒤: {after}\n  1차 판정 이유: {results[sentence.id].reason}"
         )
+    product_info = _product_block(product) + ("\n- 페이지의 질병정보 안내 문구: 있음" if disease_notice else "")
     prompts = []
     # 같은 입력에도 답이 흔들리므로 순서를 바꿔 여러 번 묻고, 한 번이라도 단정하기 어렵다고 하면 낮춘다
     for run in range(CONFIRM_RUNS):
         ordered = blocks if run % 2 == 0 else blocks[::-1]
         for first in range(0, len(ordered), BATCH_SIZE):
             prompts.append(
-                _PROMPT_CONFIRM.replace("{{PRODUCT}}", _product_block(product)).replace(
+                _PROMPT_CONFIRM.replace("{{PRODUCT}}", product_info).replace(
                     "{{ITEMS}}", "\n".join(ordered[first : first + BATCH_SIZE])
                 )
             )
@@ -123,23 +126,64 @@ def _ira(word: str) -> str:
     return f"{word}{'이라' if has_final else '라'}"
 
 
-def _apply_confirm(results: dict[str, JudgeResult], flagged_ids: set[str], outputs: list[ConfirmOutput]) -> None:
-    """위반 확인 답을 반영한다. 위반을 내리기만 하고, 올리거나 OK 로 바꾸지는 않는다."""
+# 공식 기준상 문제가 되지 않는 이유. 여러 번 물어 매번 이 이유들로만 답하면 검토 필요가 아니라 정상으로 둔다
+_CLEAR_DOWNGRADES = {Downgrade.NO_BODY_EFFECT, Downgrade.PARAPHRASE, Downgrade.QUALITY_SERVICE}
+# 일반식품 광고에 건강기능식품 인증·제조기준을 내세우면 건강기능식품으로 오인될 수 있어 사람이 본다
+_HEALTH_FOOD_WORD = re.compile(r"건강\s*기능\s*식품|GMP", re.IGNORECASE)
+# 공식 기준에 이름이 나온 표현은 다시 확인의 답과 상관없이 정상으로 두지 않는다
+_NEVER_CLEAR = re.compile(r"슈퍼\s*푸드|한방(?!울)|특수\s*제법|주문\s*쇄도|단체\s*추천")
+
+
+def _has_disease_tag(text: str) -> bool:
+    sentence = Sentence(id="tmp", text=text, start=0, end=len(text))
+    return any(t.type is TagType.DISEASE for t in tag_sentence(sentence))
+
+
+def _apply_confirm(
+    results: dict[str, JudgeResult], flagged_ids: set[str], outputs: list[ConfirmOutput], product: Product,
+    disease_notice: bool = False,
+) -> None:
+    """위반 확인 답을 반영한다. 위반을 내리기만 하고, 올리지는 않는다.
+
+    한 번이라도 단정하기 어렵다고 하면 검토 필요로 내린다. 모든 답이 공식 기준상 문제없는 이유(_CLEAR_DOWNGRADES,
+    페이지에 질병정보 안내 문구가 있을 때의 건강정보)로 일치하면 정상으로 둔다.
+    """
+    answers: dict[str, list] = {}
     for item in (item for output in outputs for item in output.items):
-        if item.sentence_id not in flagged_ids or item.decision is Downgrade.KEEP:
+        if item.sentence_id in flagged_ids:
+            answers.setdefault(item.sentence_id, []).append(item)
+    clear = _CLEAR_DOWNGRADES | ({Downgrade.HEALTH_INFO} if disease_notice else set())
+    for sentence_id, items in answers.items():
+        old = results[sentence_id]
+        if old.status is not Status.VIOLATION:
+            continue
+        lowered = [item for item in items if item.decision is not Downgrade.KEEP]
+        if not lowered:
             continue  # 답이 빠진 문장은 1차 판정을 그대로 둔다
-        if results[item.sentence_id].status is not Status.VIOLATION:
-            continue  # 앞선 확인에서 이미 낮춘 문장
-        old = results[item.sentence_id]
-        results[item.sentence_id] = old.model_copy(
-            update={
+        first = lowered[0]
+        all_clear = len(lowered) == len(items) and all(item.decision in clear for item in items)
+        # 질병 단어가 있으면 질병정보 안내 문구가 있는 페이지의 건강정보일 때만 정상으로 둔다
+        disease = _has_disease_tag(old.text) and any(item.decision is not Downgrade.HEALTH_INFO for item in items)
+        if _NEVER_CLEAR.search(old.text) or disease or (
+            product.type is ProductType.GENERAL_FOOD and _HEALTH_FOOD_WORD.search(old.text)
+        ):
+            all_clear = False
+        if all_clear:
+            update = {
+                "status": Status.OK,
+                "violation_type": None,
+                "revision": None,
+                "reason": f"{_ira(_DOWNGRADE_LABEL[first.decision])} 문제가 되지 않습니다. {first.reason}",
+            }
+        else:
+            update = {
                 "status": Status.REVIEW,
                 "violation_type": None,
                 # 위반을 의심한 이유 -> 단정하지 않은 이유 -> 할 일 순서로, 사용자에게 그대로 보여 줄 문장만 쓴다
-                "reason": f"{old.reason} 다만 {_ira(_DOWNGRADE_LABEL[item.decision])} 위반으로 단정하지 않았습니다. "
-                f"{item.reason} 직접 확인해 주세요.",
+                "reason": f"{old.reason} 다만 {_ira(_DOWNGRADE_LABEL[first.decision])} 위반으로 단정하지 않았습니다. "
+                f"{first.reason} 직접 확인해 주세요.",
             }
-        )
+        results[sentence_id] = old.model_copy(update=update)
 
 # 1차에서 정상으로 나온 문장 중 위험 신호가 있는 것을 다시 봐서, 애매하면 검토 필요로 올린다
 JUDGE_RECHECK = os.environ.get("JUDGE_RECHECK", "1") == "1"
@@ -163,7 +207,7 @@ _RECHECK_LABEL = {
     Recheck.TESTIMONIAL: "소비자 후기·체험기로 몸의 효과를 말하는 문장",
     Recheck.STRONGER_CLAIM: "인정받은 기능성을 장담하거나 과장한 표현",
     Recheck.UNAPPROVED_EFFECT: "인정받은 기능성에 없는 효과를 내비치는 표현",
-    Recheck.FACT_CLAIM: "등록 정보로 확인해야 하는 사실 주장",
+    Recheck.FACT_CLAIM: "근거 자료로 확인해야 하는 사실 주장",
     Recheck.AUTHORITY: "기관·전문가가 인정·보증하는 것처럼 보이는 표현",
     Recheck.SYMPTOM_TARGET: "증상 개선을 내비치는 섭취 대상 표현",
     Recheck.DISEASE_INFO: "제품이 질병을 막는 것처럼 보일 수 있는 질병 정보",
@@ -206,13 +250,37 @@ def _recheck_prompts(sentences: list[Sentence], results: dict[str, JudgeResult],
     return {sentences[i].id for i in picked}, prompts
 
 
-def _apply_recheck(results: dict[str, JudgeResult], picked_ids: set[str], outputs: list[RecheckOutput]) -> None:
-    """다시 본 답을 반영한다. 검토 필요로 올리기만 하고, 위반으로 올리지는 않는다."""
+# 등록 정보가 없어도 사람이 근거를 확인해야 하는 사실 주장 (순위·판매량, 최초·유일, 흡수율, 순도, 권장량)
+_CHECK_WITHOUT_REGISTRY = re.compile(
+    r"판매|누적|\d\s*위\b|1\s*등|No\.?\s*1|최초|유일|흡수|생체\s*이용|순도|권장|기준치|인증|특허", re.IGNORECASE
+)
+
+
+def _has_registry(product: Product) -> bool:
+    return bool(product.ingredients or product.other_ingredients or product.standards or product.function_source)
+
+
+def _apply_recheck(
+    results: dict[str, JudgeResult], picked_ids: set[str], outputs: list[RecheckOutput], product: Product,
+    disease_notice: bool = False,
+) -> set[str]:
+    """다시 본 답을 반영한다. 검토 필요로 올리기만 하고, 위반으로 올리지는 않는다.
+
+    사실 주장으로 올린 문장 번호를 돌려준다. 이 문장들은 뒤의 사실 대조에서 등록 정보와 맞춰 본다.
+    """
+    registry = _has_registry(product)
+    facts: set[str] = set()
     for item in (item for output in outputs for item in output.items):
         if item.sentence_id not in picked_ids or item.decision is Recheck.OK:
             continue
         old = results[item.sentence_id]
         if item.decision is Recheck.TESTIMONIAL and _TASTE.search(old.text) and not _BODY.search(old.text):
+            continue
+        # 등록 정보가 없으면 원산지·원료 100%·무첨가 같은 원료 사실은 맞춰 볼 것이 없다. 사실이면 쓸 수 있는 표시라 올리지 않는다
+        if item.decision is Recheck.FACT_CLAIM and not registry and not _CHECK_WITHOUT_REGISTRY.search(old.text):
+            continue
+        # 페이지에 "해당 질병정보는 제품과 직접적인 관련이 없습니다"가 있으면 제품과 구분한 질병정보는 쓸 수 있다 (시행령 별표 1 제1호 라목)
+        if item.decision is Recheck.DISEASE_INFO and disease_notice:
             continue
         results[item.sentence_id] = old.model_copy(
             update={
@@ -220,20 +288,24 @@ def _apply_recheck(results: dict[str, JudgeResult], picked_ids: set[str], output
                 "reason": f"{_ira(_RECHECK_LABEL[item.decision])} 확인이 필요합니다. {item.reason}",
             }
         )
+        if item.decision is Recheck.FACT_CLAIM:
+            facts.add(item.sentence_id)
+    return facts
 
 
-def _second_look(sentences: list[Sentence], results: dict[str, JudgeResult], product: Product) -> None:
+def _second_look(sentences: list[Sentence], results: dict[str, JudgeResult], product: Product, page_text: str = "") -> set[str]:
     """위반 다시 확인과 정상 다시 보기를 한꺼번에 동시에 묻고, 위반 확인 → 정상 다시 보기 순서로 반영한다.
 
     둘을 동시에 물어도 차례로 할 때와 결과가 같다. 위반 확인은 위반을 검토 필요로 내리기만 하고 정상으로 바꾸지 않으므로,
     다시 볼 정상 문장은 위반 확인 전에 골라도 같다. 두 단계가 바꾸는 문장도 겹치지 않는다 (위반 문장 / 정상 문장).
     """
-    confirm_ids, confirm_prompts = _confirm_prompts(sentences, results, product) if JUDGE_CONFIRM else (set(), [])
+    notice = has_disease_notice(page_text)
+    confirm_ids, confirm_prompts = _confirm_prompts(sentences, results, product, notice) if JUDGE_CONFIRM else (set(), [])
     recheck_ids, recheck_prompts = _recheck_prompts(sentences, results, product) if JUDGE_RECHECK else (set(), [])
     jobs = [(prompt, ConfirmOutput) for prompt in confirm_prompts] + [(prompt, RecheckOutput) for prompt in recheck_prompts]
     outputs = ordered_map(lambda job: generate_json(job[0], job[1], model=STRONG_MODEL), jobs)
-    _apply_confirm(results, confirm_ids, outputs[: len(confirm_prompts)])
-    _apply_recheck(results, recheck_ids, outputs[len(confirm_prompts) :])
+    _apply_confirm(results, confirm_ids, outputs[: len(confirm_prompts)], product, notice)
+    return _apply_recheck(results, recheck_ids, outputs[len(confirm_prompts) :], product, notice)
 
 
 # 조항 번호는 AI 가 아니라 코드가 붙인다 (지어내지 못하게)
@@ -307,11 +379,35 @@ def _is_registered_caution(sentence: Sentence, product: Product | None) -> bool:
 
 
 # 1차 판정 프롬프트 만들기 (문장 + 참고 사례 + 제품 정보)
-def _build_prompt(items: list[_Item], mode: Mode, product: Product | None) -> str:
+# 이 글자 수(띄어쓰기·기호 뺌) 이하이고 한글이 거의 없는 조각("ZERO!", "100%", "EASY CUT")은 혼자서 뜻이 없어서
+# 앞뒤 문장을 붙여 보낸다 ("ZERO!" + "당류, 지방, 착색료"). 한글 조각("지흡*효과", "이명")은 그 자체로 뜻이 있어 붙이지 않는다
+# (앞 줄 "제품 구성"을 보고 "지흡*효과"를 구성 안내로 읽은 일이 있었다)
+SHORT_FRAGMENT = 8
+_HANGUL = re.compile(r"[가-힣]")
+FRAGMENT_CONTEXT = 2
+
+
+def _fragment_context(sentences: list[Sentence]) -> dict[str, str]:
+    """짧은 조각 문장 번호 → "앞: … / 뒤: …". 묶음으로 나눠 물어도 앞뒤는 페이지 전체에서 찾는다."""
+    context = {}
+    for i, sentence in enumerate(sentences):
+        if len(_squash_text(sentence.text)) > SHORT_FRAGMENT or len(_HANGUL.findall(sentence.text)) >= 2:
+            continue
+        before = " / ".join(s.text for s in sentences[max(0, i - FRAGMENT_CONTEXT) : i]) or "없음"
+        after = " / ".join(s.text for s in sentences[i + 1 : i + 1 + FRAGMENT_CONTEXT]) or "없음"
+        context[sentence.id] = f"앞: {before} / 뒤: {after}"
+    return context
+
+
+def _build_prompt(
+    items: list[_Item], mode: Mode, product: Product | None, page_text: str = "", context: dict[str, str] | None = None
+) -> str:
     lines = []
     for sentence, _, cases in items:
         # 사전 태그는 프롬프트에 넣지 않는다 ("100% 국내산", "보장균수" 같은 정상 문장을 AI 가 의심하게 만들었다)
         lines.append(f"[{sentence.id}] {sentence.text}")
+        if context and sentence.id in context:
+            lines.append(f"  짧은 조각이라 함께 읽을 앞뒤 문장: {context[sentence.id]}")
         if cases:
             lines.append("  참고 사례:")
             for hit, _, applicability in cases:
@@ -322,7 +418,10 @@ def _build_prompt(items: list[_Item], mode: Mode, product: Product | None) -> st
                 if product is not None:
                     lines.append(f"      적용: {applicability}")
     if product is not None:
-        prompt = _PROMPT_C.replace("{{PRODUCT}}", _product_block(product))
+        block = _product_block(product)
+        if has_disease_notice(page_text):
+            block += "\n- 페이지의 질병정보 안내 문구: 있음"
+        prompt = _PROMPT_C.replace("{{PRODUCT}}", block)
     else:
         prompt = _PROMPT.replace("{{CASE_RULES}}", _CASE_RULES if mode is Mode.B else "")
     return prompt.replace("{{SENTENCES}}", "\n".join(lines))
@@ -499,7 +598,10 @@ def _judge(request: JudgeRequest, page_text: str, page_rules: bool) -> tuple[lis
 
         # 묶음들을 동시에 묻는다. 답은 묶음 순서대로 오므로, 아래 setdefault 는 차례로 물을 때와 같은 답을 남긴다
         batches = [items[first : first + BATCH_SIZE] for first in range(0, len(items), BATCH_SIZE)]
-        outputs = ordered_map(lambda batch: generate_json(_build_prompt(batch, mode, product), LlmOutput), batches)
+        context = _fragment_context([sentence for sentence, _ in to_ask])  # 의무 문구·등록 주의사항은 보내지 않는다
+        outputs = ordered_map(
+            lambda batch: generate_json(_build_prompt(batch, mode, product, page_text, context), LlmOutput), batches
+        )
         verdicts: dict[str, LlmVerdict] = {}
         for batch, output in zip(batches, outputs):
             asked = {sentence.id for sentence, _, _ in batch}
@@ -529,12 +631,13 @@ def _judge(request: JudgeRequest, page_text: str, page_rules: bool) -> tuple[lis
                 )
             results[sentence.id] = _to_result(sentence, fixed, [hit for hit, _, _ in cases])
 
+    raised_facts: set[str] = set()
     if product is not None:
-        _second_look(sentences, results, product)
+        raised_facts = _second_look(sentences, results, product, page_text)
     if JUDGE_FACT and product is not None:
         # 위반 다시 확인 뒤에 한다. 사실 대조로 올린 위반은 근거가 등록 정보·페이지에 있어서 다시 내리지 않는다
-        # 정상 다시 보기 뒤에도 해야 한다. 대조할 정상 문장을 고를 때 정상 다시 보기 결과가 들어간다 (그래서 동시에 묻지 않는다)
-        check_facts(sentences, results, product, page_text, model=STRONG_MODEL)
+        # 정상 다시 보기 뒤에도 해야 한다. 정상 다시 보기가 사실 주장으로 올린 문장을 받아 등록 정보와 맞춰 본다
+        check_facts(sentences, results, product, page_text, model=STRONG_MODEL, raised=raised_facts)
     if page_rules and product is not None:
         # 공식 기준 중 코드로 확인할 수 있는 것 (필수 안내 문구, 등록 원재료와 다른 '단일·오직', 출처 없는 1위)
         apply_page_rules(sentences, results, product, page_text)

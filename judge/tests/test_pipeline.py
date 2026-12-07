@@ -7,9 +7,9 @@ import pytest
 
 import app.pipeline as pipeline
 from app.laws import article
-from app.llm_schema import ConfirmItem, ConfirmOutput, Downgrade, LlmOutput, LlmVerdict
+from app.llm_schema import ConfirmItem, ConfirmOutput, Downgrade, LlmOutput, LlmVerdict, Recheck, RecheckItem, RecheckOutput
 from app.retriever import CaseHit
-from app.schemas import JudgeRequest, JudgeResult, Span, Status
+from app.schemas import JudgeRequest, JudgeResult, Product, Span, Status
 
 AD = "홍삼으로 면역력 증진에 도움을 줄 수 있습니다.\n환절기 감기 걱정 끝!\n본 제품은 질병의 예방 및 치료를 위한 의약품이 아닙니다."
 HEALTH_FOOD_CASE = CaseHit(
@@ -169,7 +169,7 @@ def test_위반을_낮출_때_이유는_사용자에게_보여_줄_문장만_남
                         violation_type="제8조 제1항 제4호", reason="효과를 단정하는 표현입니다.", span=Span(start=0, end=5))
     results = {"s1": first}
     answer = ConfirmItem(sentence_id="s1", decision=Downgrade.TRIAL, reason="시험 결과를 옮긴 문장입니다.")
-    pipeline._apply_confirm(results, {"s1"}, [ConfirmOutput(items=[answer])])
+    pipeline._apply_confirm(results, {"s1"}, [ConfirmOutput(items=[answer])], Product(**HF_PRODUCT))
     lowered = results["s1"]
     assert (lowered.status, lowered.violation_type) == (Status.REVIEW, None)
     assert lowered.reason == (
@@ -181,3 +181,78 @@ def test_위반을_낮출_때_이유는_사용자에게_보여_줄_문장만_남
 def test_낮춘_이유의_조사는_받침에_맞춘다():
     assert pipeline._ira("후기") == "후기라"
     assert pipeline._ira("문장") == "문장이라"
+
+
+def _violation(text: str) -> dict[str, JudgeResult]:
+    return {"s1": JudgeResult(sentence_ids=["s1"], text=text, status=Status.VIOLATION, violation_type="제8조 제1항 제4호",
+                              reason="과장 표현입니다.", revision="고친 문장", span=Span(start=0, end=2))}
+
+
+def _confirm(results, product, *decisions, notice=False):
+    outputs = [ConfirmOutput(items=[ConfirmItem(sentence_id="s1", decision=d, reason="확인한 이유입니다.")]) for d in decisions]
+    pipeline._apply_confirm(results, {"s1"}, outputs, Product(**product), notice)
+    return results["s1"]
+
+
+def test_여러_번_물어_모두_문제없는_이유면_정상으로_둔다():
+    result = _confirm(_violation("원재료 본연의 힘"), HF_PRODUCT, Downgrade.QUALITY_SERVICE, Downgrade.NO_BODY_EFFECT)
+    assert (result.status, result.violation_type, result.revision) == (Status.OK, None, None)
+    assert result.reason == "품질·원료 자랑이나 서비스 안내라 문제가 되지 않습니다. 확인한 이유입니다."
+
+
+@pytest.mark.parametrize("decisions", [
+    (Downgrade.QUALITY_SERVICE, Downgrade.KEEP),  # 한 번은 위반이라고 함
+    (Downgrade.PARAPHRASE, Downgrade.TRIAL),  # 시험 결과는 사람이 본다
+])
+def test_답이_갈리거나_사람이_볼_이유면_검토_필요(decisions):
+    assert _confirm(_violation("체지방 감소 확인"), HF_PRODUCT, *decisions).status is Status.REVIEW
+
+
+def test_일반식품의_건강기능식품_인증_자랑은_정상으로_두지_않는다():
+    result = _confirm(_violation("GMP 우수건강기능식품제조기준 인증 시설"), GENERAL_PRODUCT,
+                      Downgrade.QUALITY_SERVICE, Downgrade.QUALITY_SERVICE)
+    assert result.status is Status.REVIEW
+
+
+def test_질병정보_안내_문구가_있으면_건강정보는_정상():
+    decisions = (Downgrade.HEALTH_INFO, Downgrade.HEALTH_INFO)
+    assert _confirm(_violation("우울증 및 불안증"), HF_PRODUCT, *decisions, notice=True).status is Status.OK
+    assert _confirm(_violation("우울증 및 불안증"), HF_PRODUCT, *decisions).status is Status.REVIEW
+
+
+def _recheck(text, product, decision, notice=False):
+    results = {"s1": JudgeResult(sentence_ids=["s1"], text=text, status=Status.OK, reason="정상", span=Span(start=0, end=2))}
+    output = RecheckOutput(items=[RecheckItem(sentence_id="s1", decision=decision, reason="다시 본 이유")])
+    pipeline._apply_recheck(results, {"s1"}, [output], Product(**product), notice)
+    return results["s1"].status
+
+
+def test_등록_정보가_없으면_원료_사실은_올리지_않는다():
+    assert _recheck("국내산 홍삼 100%로 만들었습니다", GENERAL_PRODUCT, Recheck.FACT_CLAIM) is Status.OK
+    assert _recheck("누적 판매 100만 병 돌파", GENERAL_PRODUCT, Recheck.FACT_CLAIM) is Status.REVIEW
+    registered = {**HF_PRODUCT, "ingredients": ["홍삼농축액"], "other_ingredients": ["정제수"]}
+    assert _recheck("국내산 홍삼 100%로 만들었습니다", registered, Recheck.FACT_CLAIM) is Status.REVIEW
+
+
+def test_질병정보_안내_문구가_있으면_질병정보는_올리지_않는다():
+    assert _recheck("심장질환 환자가 해마다 늘고 있습니다", HF_PRODUCT, Recheck.DISEASE_INFO, notice=True) is Status.OK
+    assert _recheck("심장질환 환자가 해마다 늘고 있습니다", HF_PRODUCT, Recheck.DISEASE_INFO) is Status.REVIEW
+
+
+@pytest.mark.parametrize("text", ["이 시대 슈퍼푸드", "변비 걱정 없는 원료 자랑"])
+def test_공식_기준에_나온_표현이나_질병_단어는_정상으로_두지_않는다(text):
+    result = _confirm(_violation(text), GENERAL_PRODUCT, Downgrade.NO_BODY_EFFECT, Downgrade.QUALITY_SERVICE)
+    assert result.status is Status.REVIEW
+
+
+def test_짧은_조각에는_앞뒤_문장을_붙여_1차에_보낸다(fake):
+    run("C", HF_PRODUCT, ad="맛은 새콤달콤한 사과맛입니다\nZERO!\n당류, 지방, 착색료, 보존료")
+    first = fake["prompts"][0].split("# 검토할 문장")[1]
+    assert "[s2] ZERO!\n  짧은 조각이라 함께 읽을 앞뒤 문장: 앞: 맛은 새콤달콤한 사과맛입니다 / 뒤: 당류, 지방, 착색료, 보존료" in first
+    assert first.count("짧은 조각이라") == 1  # 긴 문장에는 붙이지 않는다
+
+
+def test_한글_조각은_혼자서_뜻이_있어_앞뒤를_붙이지_않는다():
+    texts = ["제품 구성", "지흡*효과", "100%", "홍삼진고"]
+    sentences = [pipeline.Sentence(id=f"s{i}", text=t, start=0, end=len(t)) for i, t in enumerate(texts)]
+    assert set(pipeline._fragment_context(sentences)) == {"s2"}

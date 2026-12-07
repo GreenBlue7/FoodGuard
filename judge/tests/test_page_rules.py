@@ -47,6 +47,27 @@ def test_질병정보_안내_문구가_있으면_검토_필요로_둔다():
     assert statuses(ad, status=Status.REVIEW)[0] is Status.REVIEW
 
 
+def test_질병정보_안내_문구가_띄어_써도_찾는다():
+    ad = "우울증 및 불안증이 있습니다.\n본 정보는 건강 정보로 제품 정보와는 관련 없는 내용입니다."
+    assert statuses(ad, status=Status.REVIEW)[0] is Status.REVIEW
+
+
+@pytest.mark.parametrize("reason, kept, dropped", [
+    ("질병명을 썼습니다. 다만 건강 정보라 위반으로 단정하지 않았습니다. 정보 칸입니다. 직접 확인해 주세요.", "질병명을 썼습니다.", "단정하지"),
+    ("인정받은 기능성 문구(피로)가 들어 있어 위반으로 단정하지 않았습니다. 직접 확인해 주세요. (AI 판단: 질병명을 썼습니다.)",
+     "질병명을 썼습니다.", "단정하지"),
+])
+def test_위반으로_올릴_때_단정하지_않았다는_말은_뺀다(reason, kept, dropped):
+    ad = "당뇨병은 흔한 질환입니다."
+    sentences = split_sentences(ad)
+    s = sentences[0]
+    results = {s.id: JudgeResult(sentence_ids=[s.id], text=s.text, status=Status.REVIEW, reason=reason,
+                                 span=Span(start=s.start, end=s.end))}
+    apply_page_rules(sentences, results, HF, ad)
+    assert results[s.id].status is Status.VIOLATION
+    assert kept in results[s.id].reason and dropped not in results[s.id].reason
+
+
 def test_이미_위반인_문장은_바꾸지_않는다():
     sentences, results = judge("전통 한방 비법으로 달였습니다.", status=Status.VIOLATION)
     assert results[sentences[0].id].reason == "1차"
@@ -99,6 +120,14 @@ def test_건강기능식품은_영아에게_권하면_위반():
     assert statuses("신생아도 안심하고 먹을 수 있어요", product) == [Status.VIOLATION]
     general = Product(type=ProductType.GENERAL_FOOD, names=["쌀과자"])
     assert statuses("영유아도 안심하고 먹을 수 있어요", general) == [Status.OK]
+
+
+@pytest.mark.parametrize("sentence", [
+    "우리 가족 장 건강을 위한 한국 영유아 유래 유산균 4종",  # 균을 얻은 곳
+    "수익금의 일부를 국내외 아동 후원에 사용하며 '누구나 건강할 자격'을 지킵니다.",  # 기부 활동
+])
+def test_대상_이름이_섭취_대상이_아닌_뜻이면_그대로(sentence):
+    assert statuses(sentence, DIET) == [Status.OK]
 
 
 def test_권하지_않는다는_문장은_그대로():

@@ -17,7 +17,7 @@ from app.schemas import JudgeResult, Product, ProductType, Sentence, Span, Statu
 from app.tagger import TagType, tag_sentence
 from app.verifier import is_approved_wording
 
-_DISEASE_NOTICE = re.compile(r"제품(?:정보)?\s*(?:과|와)\s*(?:는\s*)?(?:직접\s*(?:적인|적으로)?\s*)?관련(?:이|성이|성)?\s*없")
+_DISEASE_NOTICE = re.compile(r"제품\s*(?:정보)?\s*(?:과|와)\s*(?:는\s*)?(?:직접\s*(?:적인|적으로)?\s*)?관련(?:이|성이|성)?\s*없")
 _TRIAL = re.compile(r"인체\s*적용\s*시험|인체\s*시험|임상\s*시험|섭취군|대조군|위약군|플라시보")
 _TRIAL_NOTICE = re.compile(r"모든\s*사람에게\s*동일하게\s*적용")
 _DIET = re.compile(r"체지방|다이어트")
@@ -37,6 +37,10 @@ _TARGETS = {
     "임산부": re.compile(r"임산부|임신부|임신\s*중"),
     "수유부": re.compile(r"수유부|수유\s*중"),
 }
+# 대상 이름이 섭취 대상이 아닌 뜻으로 쓰인 것 ("영유아 유래 유산균"은 균을 얻은 곳, "아동 후원"은 기부 활동)
+_NOT_INTAKE_TARGET = re.compile(
+    r"(?:영\s*[·ㆍ]?\s*유아|신생아|영아|유아|어린이|아동|아이)\s*(?:의\s*)?(?:분변\s*)?(?:유래|후원|기부|지원|복지|보호|단체|재단|센터)"
+)
 # 주의사항에서 그 대상의 섭취를 막는 말과 조심하라는 말
 # ("어린이의 손이 닿지 않는 곳에 보관", "어린이가 함부로 섭취하지 않도록 지도"는 섭취를 막는 것이 아니다)
 _CAUTION_LIMIT = re.compile(r"피하|피할|피해|삼가|금지|금함|섭취하지\s*(?:마|말)")
@@ -54,6 +58,21 @@ _DISEASE_LAW = article(1)
 _FALSE_LAW = article(4)
 _COMPARE_LAW = article(7)
 _CONFUSION_LAW = article(3)
+
+
+def has_disease_notice(page_text: str) -> bool:
+    """페이지에 질병정보 안내 문구("해당 질병정보는 제품과 직접적인 관련이 없습니다")가 있는지."""
+    return bool(_DISEASE_NOTICE.search(page_text))
+
+
+# 검토 필요 이유에서 처음 의심한 내용만 남기기. 위반으로 올릴 때 "위반으로 단정하지 않았습니다" 같은 뒷말이 붙으면 앞뒤가 안 맞는다
+def _first_concern(reason: str) -> str:
+    ai = re.search(r"\(AI 판단: (.+)\)\s*$", reason)
+    if ai:
+        return ai.group(1).strip()
+    if "단정하지 않았" in reason and " 다만 " in reason:
+        return reason.split(" 다만 ", 1)[0].strip()
+    return reason
 
 
 # 질병 단어가 들어 있는지 (tagger 사용)
@@ -97,13 +116,13 @@ def apply_page_rules(sentences: list[Sentence], results: dict[str, JudgeResult],
     approved = product.approved_functions
 
     # 1. 질병정보 안내 문구 (법령). 질병 단어가 있어 검토 필요로 남은 문장이 대상
-    if not _DISEASE_NOTICE.search(ad_text):
+    if not has_disease_notice(ad_text):
         for s in sentences:
             r = results[s.id]
             if r.status is Status.REVIEW and _has_disease_word(s.text) and not is_approved_wording(s.text, approved):
                 _set(results, s, Status.VIOLATION,
                      "질병 정보를 쓰면서 \"해당 질병정보는 제품과 직접적인 관련이 없습니다\"라는 안내가 페이지에 없습니다. "
-                     "질병정보로 질병과의 연관성을 암시하는 광고로 볼 수 있습니다(시행령 별표 1 제1호 라목). " + r.reason,
+                     "질병정보로 질병과의 연관성을 암시하는 광고로 볼 수 있습니다(시행령 별표 1 제1호 라목). " + _first_concern(r.reason),
                      _DISEASE_LAW)
                 changed.append(s.id)
 
@@ -180,7 +199,7 @@ def apply_page_rules(sentences: list[Sentence], results: dict[str, JudgeResult],
             continue  # 질문(자주 묻는 질문 제목)과 주의사항을 옮긴 문장은 권하는 것이 아니다
         if not _RECOMMEND.search(text):
             continue
-        hit = [target for target in limited if _TARGETS[target].search(text)]
+        hit = [target for target in limited if _TARGETS[target].search(_NOT_INTAKE_TARGET.sub(" ", text))]
         if not hit:
             continue
         strict = [target for target in hit if limited[target][1]]
