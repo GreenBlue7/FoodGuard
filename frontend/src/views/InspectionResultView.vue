@@ -277,6 +277,7 @@ async function retry() {
       v-if="status === 'DONE' && isImage"
       :key="props.jobId"
       :job-id="props.jobId"
+      :findings="job?.layer2?.findings ?? []"
     />
     <template v-else-if="status === 'DONE' && job?.layer2">
       <InputCheckNotice v-if="inputCheck" :notice="inputCheck" />

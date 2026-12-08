@@ -6,10 +6,20 @@ import InputCheckNotice from './InputCheckNotice.vue'
 import BaseBadge from '@/components/ui/BaseBadge.vue'
 import BaseIcon from '@/components/ui/BaseIcon.vue'
 import type { IconName } from '@/components/ui/icon-names'
-import type { ImageInspectionResult, ImageLocation, InspectionImageInfo } from '@/types/inspection'
+import type {
+  CaseRef,
+  Finding,
+  ImageInspectionResult,
+  ImageLocation,
+  InspectionImageInfo, LawRef,
+} from '@/types/inspection'
 import { inputCheckOf } from '@/utils/inputCheck'
+import FindingEvidence from '@/components/result/FindingEvidence.vue'
 
-const props = defineProps<{ jobId: string }>()
+const props = defineProps<{
+  jobId: string
+  findings: Finding[]
+}>()
 const result = shallowRef<ImageInspectionResult | null>(null)
 const loadFailed = ref(false)
 const selection = shallowRef<ImageLocation | null>(null)
@@ -72,11 +82,13 @@ const findings = computed(() => {
       reason: string
       revision: string | null
       locations: ImageLocation[]
+      lawRefs: LawRef[]
+      cases: CaseRef[]
     }
   >()
   if (notJudged.value) return []
   const sentences = new Map(result.value?.sentences.map(({ id, text }) => [id, text]))
-  for (const finding of result.value?.results ?? []) {
+  for (const [index, finding] of (result.value?.results ?? []).entries()) {
     const { number, mark, locations, reason, revision } = finding
     if (number === null || mark === null) continue
     const current = groups.get(number)
@@ -101,6 +113,8 @@ const findings = computed(() => {
           .map((id) => sentences.get(id))
           .filter(Boolean)
           .join(' '),
+        lawRefs: props.findings[index]?.lawRefs ?? [],
+        cases: props.findings[index]?.cases ?? []
       })
     }
   }
@@ -256,6 +270,7 @@ onMounted(load)
                   {{ index + 1 }}
                 </button>
               </div>
+              <FindingEvidence :law-refs="finding.lawRefs" :cases="finding.cases" />
             </li>
           </ol>
         </div>
