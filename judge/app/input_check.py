@@ -5,7 +5,8 @@
 그런데 문장마다 판정하면 이런 문장은 대부분 정상으로 나와서, 판매자는 "다 통과했다"고 오해한다.
 
 결과는 응답의 기존 칸(상태·이유)에만 반영한다 (API 모양은 그대로).
-- 다른 제품의 광고로 보이면: 근거 문장을 검토 필요로 두고 이유에 알린다
+- 다른 제품의 광고로 보이면: 정상 문장을 모두 검토 필요로 두고 이유에 알린다.
+  위반·검토 필요는 그대로 두고, 근거 문장에만 이유를 덧붙인다 (제품과 상관없는 위반을 가리지 않게)
 - 식품 광고가 아니면: 위반이 하나도 없을 때만, 모든 문장을 보류로 두고 이유에 알린다
   (위반이 나왔다면 식품 광고일 가능성이 높으니, 점검이 틀려 진짜 위반을 가리지 않게 그대로 둔다)
 """
@@ -95,11 +96,14 @@ def apply_input_check(
         f"선택한 제품({_chosen_product(product)})이 아닌 다른 제품({other})의 광고로 보입니다. "
         "선택한 제품의 등록 정보로 판정해서 결과가 맞지 않을 수 있으니, 제품을 맞게 골랐는지 확인해 주세요."
     )
-    for sentence in _mismatch_targets(sentences, check):
+    targets = {sentence.id for sentence in _mismatch_targets(sentences, check)}
+    for sentence in sentences:
         result = results[sentence.id]
         if result.status is Status.OK:
             update = {"status": Status.REVIEW, "violation_type": None, "reason": note, "revision": None}
-        else:
+        elif sentence.id in targets:
             update = {"reason": f"{result.reason} 참고: {note}"}
+        else:
+            continue
         results[sentence.id] = result.model_copy(update=update)
     return "MISMATCH"
