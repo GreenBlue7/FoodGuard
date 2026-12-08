@@ -96,6 +96,7 @@ function addToBatch() {
   typeChoice.value = null
   typeQuestionOpen.value = false
   batchError.value = null
+  query.value = ''
 }
 
 async function submitBatch() {
