@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { ref, useId } from 'vue'
 import BaseBadge from '@/components/ui/BaseBadge.vue'
 import BaseIcon from '@/components/ui/BaseIcon.vue'
 import type { Finding, Sentence, Verdict } from '@/types/inspection'
