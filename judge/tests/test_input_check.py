@@ -36,33 +36,32 @@ def judged(ad: str, status=Status.OK):
 # ---------------------------------------------------------------- 결과 반영
 
 
-def test_다른_제품이면_근거_문장을_검토_필요로_둔다():
+def test_다른_제품이면_정상_문장을_모두_검토_필요로_둔다():
     sentences, results = judged(GOAT_AD)
     applied = apply_input_check(
         sentences, results, check(match=ProductMatch.NO, ad_product="흑염소 진액", evidence=["국내산 흑염소 92% 함유"]), GINSENG
     )
     assert applied == "MISMATCH"
-    marked = [results[s.id] for s in sentences if results[s.id].status is Status.REVIEW]
-    assert [r.text for r in marked] == ["국내산 흑염소 92% 함유"]
-    assert "에브리타임 밸런스" in marked[0].reason and "흑염소 진액" in marked[0].reason
-    assert marked[0].violation_type is None
-    # 나머지 문장은 그대로
-    assert sum(r.status is Status.OK for r in results.values()) == len(sentences) - 1
+    assert all(r.status is Status.REVIEW for r in results.values())
+    for r in results.values():
+        assert "에브리타임 밸런스" in r.reason and "흑염소 진액" in r.reason
+        assert r.violation_type is None and r.revision is None
 
 
-def test_근거_문장을_못_찾으면_광고_제품을_말한_첫_문장에_알린다():
-    sentences, results = judged(GOAT_AD)
-    apply_input_check(sentences, results, check(match=ProductMatch.NO, ad_product="흑염소", evidence=["없는 문장입니다"]), GINSENG)
-    assert results[sentences[0].id].status is Status.REVIEW
-    assert sum(r.status is Status.REVIEW for r in results.values()) == 1
-
-
-def test_이미_걸린_문장에는_이유만_덧붙인다():
+def test_다른_제품이어도_위반은_그대로_두고_근거_문장에만_이유를_덧붙인다():
     sentences, results = judged(GOAT_AD, status=Status.VIOLATION)
     apply_input_check(sentences, results, check(match=ProductMatch.NO, ad_product="흑염소", evidence=[sentences[1].text]), GINSENG)
-    result = results[sentences[1].id]
-    assert result.status is Status.VIOLATION
-    assert result.reason.startswith("정상 참고: 선택한 제품")
+    assert all(r.status is Status.VIOLATION for r in results.values())
+    assert results[sentences[1].id].reason.startswith("정상 참고: 선택한 제품")
+    assert results[sentences[0].id].reason == "정상"
+    assert results[sentences[2].id].reason == "정상"
+
+
+def test_근거_문장을_못_찾으면_광고_제품을_말한_첫_문장에_이유를_덧붙인다():
+    sentences, results = judged(GOAT_AD, status=Status.REVIEW)
+    apply_input_check(sentences, results, check(match=ProductMatch.NO, ad_product="흑염소", evidence=["없는 문장입니다"]), GINSENG)
+    assert "참고: 선택한 제품" in results[sentences[0].id].reason
+    assert sum("참고: 선택한 제품" in r.reason for r in results.values()) == 1
 
 
 def test_같은_제품이거나_알_수_없으면_바꾸지_않는다():
@@ -138,9 +137,8 @@ def run(product=GINSENG, ad=GOAT_AD, mode="C"):
 def test_판정에서_다른_제품_광고를_알린다(fake):
     fake["check"] = check(match=ProductMatch.NO, ad_product="흑염소 진액", evidence=["국내산 흑염소 92% 함유"])
     response = run()
-    statuses = {r.text: r.status for r in response.results}
-    assert statuses["국내산 흑염소 92% 함유"] is Status.REVIEW
-    assert statuses["누린내 없이 순한 맛으로 드세요"] is Status.OK
+    assert {r.status for r in response.results} == {Status.REVIEW}
+    assert all("흑염소 진액" in r.reason for r in response.results)
 
 
 def test_판정에서_식품이_아닌_광고는_보류로_돌려준다(fake):
