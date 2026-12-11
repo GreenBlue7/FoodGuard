@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>__VERIFICATION_TITLE__ · FoodGuard</title>
+  <style nonce="__NONCE__">__PAGE_STYLES__</style>
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="__PUBLIC_WEB__" aria-label="FoodGuard 홈">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/>
+          <path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>
+        </svg>
+      </span>
+      <span class="wordmark">Food<i>Guard</i></span>
+      <span class="brand-description" aria-hidden="true">식품 광고 사전 점검</span>
+    </a>
+  </header>
+  <main class="compact-page">
+    <section class="card" aria-labelledby="verify-title" data-view="__VERIFICATION_VIEW__">
+      <h1 id="verify-title">__VERIFICATION_TITLE__</h1>
+      <p id="verify-message" class="lead" role="status">__VERIFICATION_MESSAGE__</p>
+      <div class="actions verification-actions">
+        <form id="verify-form" method="post" action="/email/verify" hidden>
+          <input id="token" name="token" type="hidden" autocomplete="off">
+          <button class="button button-primary" type="submit">이메일 주소 확인</button>
+        </form>
+        <a id="settings-link" class="button button-primary" href="/email/settings">이메일 알림 설정으로 돌아가기</a>
+      </div>
+      <noscript><p class="lead">확인 링크를 사용하려면 브라우저에서 자바스크립트를 켜 주세요.</p></noscript>
+    </section>
+  </main>
+  <script nonce="__NONCE__">
+    const card = document.querySelector('[data-view]');
+    if (card.dataset.view === 'check') {
+      const token = new URLSearchParams(location.hash.slice(1)).get('token');
+      const message = document.getElementById('verify-message');
+      if (token && /^[A-Za-z0-9_-]{43}$/.test(token)) {
+        document.getElementById('token').value = token;
+        document.getElementById('verify-form').hidden = false;
+        document.getElementById('settings-link').classList.remove('button-primary');
+        message.textContent = '버튼을 눌러 이메일 주소를 확인해 주세요. 링크는 발송 후 30분 동안 유효해요.';
+      } else {
+        document.getElementById('verify-title').textContent = '확인 링크를 사용할 수 없어요';
+        document.title = '이메일 확인 실패 · FoodGuard';
+        message.textContent = '이메일 알림 설정으로 돌아가서 새 확인 메일을 요청해 주세요.';
+      }
+      if (location.hash) history.replaceState(null, '', location.pathname);
+    }
+  </script>
+</body>
+</html>
